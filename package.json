@@ -7,9 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "server": "node server/index.js",
+    "mobile-server": "node server/mobile-backend/server.js",
     "deploy": "git pull origin main && npm run build && pm2 restart all"
   },
   "dependencies": {
+    "html5-qrcode": "^2.3.8",
     "lucide-react": "^0.468.0",
     "mysql2": "^3.24.6",
     "pdf-lib": "^1.17.1",

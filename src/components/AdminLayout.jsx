@@ -69,7 +69,7 @@ import { INITIAL_PRODUK_DATA } from '../data/initialProduk';
 
 const TAB_STORAGE_KEY = 'template_active_tab';
 
-export default function AdminLayout() {
+export default function AdminLayout({ onSwitchToMobile }) {
   const getInitialTab = () => {
     const hash = window.location.hash.replace('#', '');
     if (hash && hash !== 'kelas') return hash;
@@ -1661,6 +1661,32 @@ export default function AdminLayout() {
             >
               {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
             </button>
+
+            {/* Switch to Mobile Mode */}
+            {onSwitchToMobile && (
+              <button
+                type="button"
+                onClick={onSwitchToMobile}
+                title="Buka Tampilan ERP Mobile (Mode HP)"
+                style={{
+                  height: '28px',
+                  padding: '0 8px',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(56, 189, 248, 0.4)',
+                  backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                  color: '#38bdf8',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '11px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                <span>📱 Mode Mobile</span>
+              </button>
+            )}
 
             {/* Profile Dropdown */}
             <div style={{ position: 'relative' }} ref={userDropdownRef}>

@@ -61,6 +61,28 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { status: 'ok', serverTime: new Date().toISOString() });
   }
 
+  // Proxy rute Mobile Owner ERP (/api/v2/owner & /api/owner) ke port 5009 (mobile-backend)
+  if (pathname.startsWith('/api/v2/owner') || pathname.startsWith('/api/owner')) {
+    const proxyReq = http.request({
+      hostname: '127.0.0.1',
+      port: parseInt(process.env.MOBILE_PORT || '5009', 10),
+      path: req.url,
+      method: req.method,
+      headers: req.headers
+    }, (proxyRes) => {
+      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      proxyRes.pipe(res);
+    });
+    proxyReq.on('error', (err) => {
+      sendJson(res, 502, { 
+        success: false, 
+        message: 'Layanan Mobile Backend (port 5009) belum berjalan: ' + err.message 
+      });
+    });
+    req.pipe(proxyReq);
+    return;
+  }
+
   try {
     // Dispatch ke Route Handlers Modular
     if (await handleAuthRoutes(req, res, pathname, urlObj, context)) return;
