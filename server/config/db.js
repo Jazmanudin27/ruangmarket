@@ -157,28 +157,7 @@ export async function initDb() {
         WHERE tm.nama_toko IS NOT NULL AND tm.nama_toko != ''
       `);
 
-      // Bersihkan duplikat satu kali jika diperlukan, gunakan subquery ID agar tidak mengunci tabel / bakar CPU
-      try {
-        await conn.query(`
-          DELETE FROM produk_marketplace 
-          WHERE id IN (
-            SELECT id FROM (
-              SELECT pm1.id
-              FROM produk_marketplace pm1
-              INNER JOIN produk_marketplace pm2 ON 
-                pm1.saluran = pm2.saluran 
-                AND pm1.nama_toko = pm2.nama_toko
-                AND pm1.sku_marketplace IS NOT NULL 
-                AND pm1.sku_marketplace != ''
-                AND pm1.sku_marketplace = pm2.sku_marketplace
-                AND pm1.id < pm2.id
-              LIMIT 500
-            ) AS dups
-          )
-        `);
-      } catch (eDedup) {
-        console.warn('[MySQL Dedup Warning]:', eDedup.message);
-      }
+      // (Dedup self-join dinonaktifkan karena O(N^2) mengunci tabel produk_marketplace saat startup)
 
       // Otomatis tarik ulang katalog produk untuk toko yang belum memiliki produk sama sekali di produk_marketplace
       setTimeout(async () => {
