@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import AdminLayout from "./components/AdminLayout";
 import MobileApp from "./views/mobile/MobileApp";
+import GlobalSearchableSelect from "./components/GlobalSearchableSelect";
 import { useDeviceType } from "./hooks/useDeviceType";
 
 export default function App() {
@@ -28,9 +29,14 @@ export default function App() {
     try { localStorage.setItem('ruangmarket_view_mode', 'mobile'); } catch (_) {}
   };
 
-  if (isEffectiveMobile) {
-    return <MobileApp onSwitchToDesktop={switchToDesktop} />;
-  }
-
-  return <AdminLayout onSwitchToMobile={switchToMobile} />;
+  return (
+    <>
+      {isEffectiveMobile ? (
+        <MobileApp onSwitchToDesktop={switchToDesktop} />
+      ) : (
+        <AdminLayout onSwitchToMobile={switchToMobile} />
+      )}
+      <GlobalSearchableSelect />
+    </>
+  );
 }
