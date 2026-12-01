@@ -68,12 +68,24 @@ async function run() {
 
   const src = await mysql.createConnection(srcConfig);
   const dst = await mysql.createConnection(dstConfig);
+  await dst.query('SET SESSION innodb_lock_wait_timeout = 120');
 
   const stats = {};
   const logStep = (name, count) => {
     stats[name] = count;
     console.log(`[OK] ${name.padEnd(28)}: ${count} baris tersinkron`);
   };
+
+  async function runBatchUpsert(sqlPrefix, sqlSuffix, rows, batchSize = 250) {
+    let total = 0;
+    for (let i = 0; i < rows.length; i += batchSize) {
+      const chunk = rows.slice(i, i + batchSize);
+      if (chunk.length === 0) continue;
+      await dst.query(`${sqlPrefix} VALUES ? ${sqlSuffix}`, [chunk]);
+      total += chunk.length;
+    }
+    return total;
+  }
 
   try {
     // ─── 1. TOKO MARKETPLACE (stores + channels -> toko_marketplace) ─────────
@@ -229,39 +241,43 @@ async function run() {
           `SELECT * FROM marketplace_products WHERE store_id IN (?)`,
           [storeIds]
         );
+        const nowStr = fmtDate(new Date());
+        const mpRows = [];
         for (const mp of mktProds) {
           const st = storeMap.get(mp.store_id);
           if (!st) continue;
           const uId = `${st.saluran}_${st.idToko}_${mp.marketplace_product_id || mp.id}_${mp.marketplace_variant_id || mp.id}`.slice(0, 125);
           const statusMapping = mp.master_product_id ? 'Sudah Dimapping' : 'Belum Dimapping';
-          await dst.query(`
-            INSERT INTO produk_marketplace (
-              id, id_produk_marketplace, kode_perusahaan, saluran, nama_saluran,
-              nama_toko, id_toko, nama_produk, sku_marketplace, harga_jual,
-              stok_marketplace, varian, foto_produk, status_mapping, ditarik_pada, diperbarui_pada
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Standard', ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
-            ON DUPLICATE KEY UPDATE
-              nama_toko = VALUES(nama_toko),
-              id_toko = VALUES(id_toko),
-              nama_produk = VALUES(nama_produk),
-              sku_marketplace = VALUES(sku_marketplace),
-              harga_jual = VALUES(harga_jual),
-              stok_marketplace = VALUES(stok_marketplace),
-              foto_produk = COALESCE(NULLIF(VALUES(foto_produk), ''), foto_produk),
-              status_mapping = VALUES(status_mapping),
-              diperbarui_pada = VALUES(diperbarui_pada)
-          `, [
+          mpRows.push([
             uId, String(mp.marketplace_product_id || mp.id).slice(0, 60),
             mapTenantCode(st.tenantId), st.saluran, st.namaSaluran,
             st.namaToko, st.idToko.slice(0, 60),
             (mp.name || mp.marketplace_sku || 'Produk').slice(0, 250),
             (mp.marketplace_sku || '').slice(0, 125),
             Number(mp.price || 0), parseInt(mp.stock || 0, 10),
-            mp.image_url || '', statusMapping,
-            fmtDate(mp.created_at), fmtDate(mp.updated_at)
+            'Standard', mp.image_url || '', statusMapping,
+            fmtDate(mp.created_at) || nowStr, fmtDate(mp.updated_at) || nowStr
           ]);
-          mpCount++;
         }
+        mpCount = await runBatchUpsert(
+          `INSERT INTO produk_marketplace (
+            id, id_produk_marketplace, kode_perusahaan, saluran, nama_saluran,
+            nama_toko, id_toko, nama_produk, sku_marketplace, harga_jual,
+            stok_marketplace, varian, foto_produk, status_mapping, ditarik_pada, diperbarui_pada
+          )`,
+          `ON DUPLICATE KEY UPDATE
+            nama_toko = VALUES(nama_toko),
+            id_toko = VALUES(id_toko),
+            nama_produk = VALUES(nama_produk),
+            sku_marketplace = VALUES(sku_marketplace),
+            harga_jual = VALUES(harga_jual),
+            stok_marketplace = VALUES(stok_marketplace),
+            foto_produk = COALESCE(NULLIF(VALUES(foto_produk), ''), foto_produk),
+            status_mapping = VALUES(status_mapping),
+            diperbarui_pada = VALUES(diperbarui_pada)`,
+          mpRows,
+          250
+        );
       }
       logStep('produk_marketplace', mpCount);
     }
@@ -722,32 +738,34 @@ async function run() {
     if (shouldRun('wallet')) {
       const twWal = tenantWhere('tenant_id');
       const [wallets] = await src.query(`SELECT * FROM marketplace_wallet_transactions WHERE ${twWal.sql}`, twWal.params);
-      let walCount = 0;
-      for (const w of wallets) {
+      const nowStr = fmtDate(new Date());
+      const walRows = wallets.map(w => {
         const st = storeMap.get(w.store_id) || { idToko: `store_${w.store_id}`, namaToko: 'Toko', saluran: 'shopee' };
         const arah = String(w.direction || 'in').toLowerCase() === 'out' ? 'out' : 'in';
         const rawData = typeof w.raw_data === 'string' ? w.raw_data : (w.raw_data ? JSON.stringify(w.raw_data) : null);
-        await dst.query(`
-          INSERT INTO dompet_marketplace (
-            kode_perusahaan, id_toko, nama_toko, saluran, id_transaksi,
-            tanggal_transaksi, tipe_transaksi, deskripsi, nominal, arah,
-            saldo_akhir, raw_data, dibuat_pada, diperbarui_pada
-          ) VALUES (?, ?, ?, ?, ?, COALESCE(?, NOW()), ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
-          ON DUPLICATE KEY UPDATE
-            nominal = VALUES(nominal),
-            saldo_akhir = VALUES(saldo_akhir),
-            deskripsi = VALUES(deskripsi),
-            diperbarui_pada = VALUES(diperbarui_pada)
-        `, [
+        return [
           mapTenantCode(w.tenant_id), st.idToko.slice(0, 98), st.namaToko.slice(0, 250),
           st.saluran, String(w.transaction_id || `WAL-${w.id}`).slice(0, 98),
-          fmtDate(w.transaction_date || w.created_at), (w.type || 'Pencairan').slice(0, 98),
+          fmtDate(w.transaction_date || w.created_at) || nowStr, (w.type || 'Pencairan').slice(0, 98),
           w.description || null, Number(w.amount || 0), arah,
           w.current_balance !== null && w.current_balance !== undefined ? Number(w.current_balance) : null,
-          rawData, fmtDate(w.created_at), fmtDate(w.updated_at)
-        ]);
-        walCount++;
-      }
+          rawData, fmtDate(w.created_at) || nowStr, fmtDate(w.updated_at) || nowStr
+        ];
+      });
+      const walCount = await runBatchUpsert(
+        `INSERT INTO dompet_marketplace (
+          kode_perusahaan, id_toko, nama_toko, saluran, id_transaksi,
+          tanggal_transaksi, tipe_transaksi, deskripsi, nominal, arah,
+          saldo_akhir, raw_data, dibuat_pada, diperbarui_pada
+        )`,
+        `ON DUPLICATE KEY UPDATE
+          nominal = VALUES(nominal),
+          saldo_akhir = VALUES(saldo_akhir),
+          deskripsi = VALUES(deskripsi),
+          diperbarui_pada = VALUES(diperbarui_pada)`,
+        walRows,
+        250
+      );
       logStep('dompet_marketplace', walCount);
     }
 
@@ -755,14 +773,13 @@ async function run() {
     if (shouldRun('stock_movements')) {
       const twSm = tenantWhere('tenant_id');
       const [movements] = await src.query(`SELECT * FROM stock_movements WHERE ${twSm.sql} ORDER BY id ASC`, twSm.params);
-      let smCount = 0;
+      const [existingRows] = await dst.query(`SELECT no_bukti FROM mutasi_barang WHERE no_bukti LIKE 'SM-%'`);
+      const existingSet = new Set(existingRows.map(r => r.no_bukti));
+      const nowStr = fmtDate(new Date());
+      const smRows = [];
       for (const m of movements) {
         const noBukti = `SM-${m.id}`;
-        const [ex] = await dst.query('SELECT id FROM mutasi_barang WHERE no_bukti = ? LIMIT 1', [noBukti]);
-        if (ex.length > 0) {
-          smCount++;
-          continue;
-        }
+        if (existingSet.has(noBukti)) continue;
         const prod = prodMap.get(m.master_product_id) || { sku: `PROD-${m.master_product_id || 0}`, name: 'Produk', unit: 'PCS', varian: '' };
         const qtyRaw = parseInt(m.quantity || 0, 10);
         const typeStr = String(m.type || '').toLowerCase();
@@ -770,24 +787,26 @@ async function run() {
         const qtyAbs = Math.abs(qtyRaw);
         const balAfter = parseInt(m.balance_after || 0, 10);
         const balBefore = isOut ? balAfter + qtyAbs : Math.max(0, balAfter - qtyAbs);
-
-        await dst.query(`
-          INSERT INTO mutasi_barang (
-            kode_perusahaan, tanggal, no_bukti, jenis_mutasi, kategori,
-            kode_sku, nama_produk, varian, satuan, jumlah,
-            stok_sebelum, stok_sesudah, no_referensi, keterangan, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()))
-        `, [
+        smRows.push([
           mapTenantCode(m.tenant_id), fmtDateOnly(m.created_at), noBukti,
           isOut ? 'keluar' : 'masuk', (m.type || (isOut ? 'Keluar' : 'Masuk')).slice(0, 98),
           prod.sku.slice(0, 98), prod.name.slice(0, 250), prod.varian.slice(0, 98),
           prod.unit.slice(0, 30), qtyAbs, balBefore, balAfter,
           (m.reference || '').slice(0, 98), `Migrasi Laravel (${m.type || '-'}) ${m.reference || ''}`.trim(),
-          fmtDate(m.created_at)
+          fmtDate(m.created_at) || nowStr
         ]);
-        smCount++;
       }
-      logStep('mutasi_barang', smCount);
+      const inserted = await runBatchUpsert(
+        `INSERT INTO mutasi_barang (
+          kode_perusahaan, tanggal, no_bukti, jenis_mutasi, kategori,
+          kode_sku, nama_produk, varian, satuan, jumlah,
+          stok_sebelum, stok_sesudah, no_referensi, keterangan, created_at
+        )`,
+        '',
+        smRows,
+        500
+      );
+      logStep('mutasi_barang', inserted + existingSet.size);
     }
 
     // ─── 14. PENITIPAN BARANG (supplier_consignments -> penitipan_barang) ────
