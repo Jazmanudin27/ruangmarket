@@ -17,7 +17,7 @@ export const pool = mysql.createPool(DB_CONFIG);
 export const laravelPool = mysql.createPool({
   host: process.env.LARAVEL_DB_HOST || process.env.DB_HOST || '127.0.0.1',
   user: process.env.LARAVEL_DB_USER || 'marketplace',
-  password: process.env.LARAVEL_DB_PASSWORD || process.env.DB_PASSWORD || 'Jazman@27198',
+  password: process.env.LARAVEL_DB_PASSWORD || process.env.DB_PASSWORD || 'Jazman@271998',
   database: process.env.LARAVEL_DB_NAME || 'marketplace',
   waitForConnections: true,
   connectionLimit: 10,
