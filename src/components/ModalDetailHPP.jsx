@@ -128,9 +128,13 @@ export default function ModalDetailHPP({
           setKainState({
             sku_kain: d.kain.sku_kain || "",
             nama_kain: d.kain.nama_kain || currentKainNama || "Kain",
-            panjang_kain_cm: Number(currentPanjangKain || d.kain.panjang_kain_cm || 200),
-            harga_kain_cm: Number(currentHargaKainCm || d.kain.harga_kain_cm || 150),
-            harga_per_meter: Number(d.kain.harga_per_meter || 15000),
+            panjang_kain_cm: d.kain.panjang_kain_cm !== undefined && d.kain.panjang_kain_cm !== null
+              ? Number(d.kain.panjang_kain_cm)
+              : Number(currentPanjangKain || 0),
+            harga_kain_cm: d.kain.harga_kain_cm !== undefined && d.kain.harga_kain_cm !== null
+              ? Number(d.kain.harga_kain_cm)
+              : Number(currentHargaKainCm || 0),
+            harga_per_meter: Number(d.kain.harga_per_meter || 0),
           });
 
           if (Array.isArray(d.jasa_details) && d.jasa_details.length > 0) {
