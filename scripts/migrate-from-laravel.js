@@ -159,45 +159,60 @@ async function run() {
     const twProd = tenantWhere('tenant_id');
     const [masterProducts] = await src.query(`SELECT * FROM master_products WHERE ${twProd.sql}`, twProd.params);
 
-    // Ambil bundle items jika ada
+    // Ambil bundle items (parent_id, child_id, quantity)
     const bundleMap = new Map();
     try {
       const [bundles] = await src.query(`
-        SELECT b.*, c.sku AS child_sku, c.name AS child_name
+        SELECT b.parent_id, b.child_id, b.quantity, c.sku AS child_sku, c.name AS child_name, c.cost_price AS child_cost
         FROM master_product_bundles b
-        LEFT JOIN master_products c ON c.id = b.child_product_id
+        LEFT JOIN master_products c ON c.id = b.child_id
       `);
       for (const b of bundles) {
-        const parentId = b.parent_product_id || b.bundle_product_id || b.master_product_id;
+        const parentId = b.parent_id;
         if (!parentId) continue;
         if (!bundleMap.has(parentId)) bundleMap.set(parentId, []);
         bundleMap.get(parentId).push({
-          sku: b.child_sku || '',
-          nama_produk: b.child_name || '',
-          qty: Number(b.quantity || b.qty || 1)
+          child_id: b.child_id,
+          sku: (b.child_sku || '').trim(),
+          nama_produk: (b.child_name || '').trim(),
+          qty: Number(b.quantity || 1),
+          child_cost: Number(b.child_cost || 0),
         });
       }
-    } catch (_) {}
+    } catch (eBnd) {
+      console.warn('[Bundle Load Warning]:', eBnd.message);
+    }
 
     let prodCount = 0;
     for (const p of masterProducts) {
       const sku = (p.sku || `SKU-${p.id}`).trim().slice(0, 250);
       const varian = [p.warna, p.ukuran].filter(Boolean).join(' / ') || 'Standard';
+      const rawEst = Number(p.est_kain || 0);
+      // Konversi meter -> CM jika nilai desimal/kecil (misal 1.3m -> 130cm)
+      const estKainCm = rawEst > 0 && rawEst <= 20 ? Math.round(rawEst * 100) : Math.round(rawEst);
+
       prodMap.set(p.id, {
+        id: p.id,
+        tenant_id: p.tenant_id,
         sku,
         name: p.name || sku,
         cost_price: Number(p.cost_price || 0),
         price: Number(p.price || 0),
         unit: p.unit || 'PCS',
         varian,
+        est_kain_cm: estKainCm,
+        is_bundle: Boolean(p.is_bundle) || bundleMap.has(p.id),
       });
 
       if (shouldRun('products')) {
         const kategori = catMap.get(p.category_id) || p.sub_kategori || 'Umum';
         const statusOrder = p.is_preorder ? 'Pre Order' : 'Ready Stok';
-        const tipeSet = p.is_bundle ? 'Bundle / Set' : 'Single';
-        const bundleItemsJson = bundleMap.has(p.id) ? JSON.stringify(bundleMap.get(p.id)) : null;
-        const estKain = p.est_kain !== null && p.est_kain !== undefined ? String(Math.round(Number(p.est_kain) || 0)) : '200';
+        const isBundle = Boolean(p.is_bundle) || bundleMap.has(p.id);
+        const tipeSet = isBundle ? 'Bundle / Set' : 'Single';
+        const bundleItemsJson = bundleMap.has(p.id)
+          ? JSON.stringify(bundleMap.get(p.id).map(b => ({ sku: b.sku, nama_produk: b.nama_produk, qty: b.qty })))
+          : null;
+        const estKain = estKainCm > 0 ? String(estKainCm) : '0';
 
         await dst.query(`
           INSERT INTO produk_master (
@@ -878,7 +893,7 @@ async function run() {
     }
 
     // ─── 15. MASTER KAIN / BAHAN (inventory_items + materials -> master_kain) ─
-    const invMap = new Map(); // inventory_item_id -> { sku, name, unit, cost_price }
+    const invMap = new Map(); // inventory_item_id -> { sku, name, type, unit, cost_price, isKain }
     if (shouldRun('kain') || shouldRun('hpp')) {
       const twInv = tenantWhere('tenant_id');
       const [invItems] = await src.query(`SELECT * FROM inventory_items WHERE ${twInv.sql}`, twInv.params);
@@ -889,44 +904,65 @@ async function run() {
       } catch (_) {}
 
       const allInv = [...invItems, ...matItems];
-      let kainCount = 0;
       for (const it of invItems) {
+        const unitUp = String(it.unit || 'CM').trim().toUpperCase();
+        const typeLow = String(it.type || '').trim().toLowerCase();
+        const isKain = typeLow === 'bahan' || typeLow === 'kain' || unitUp === 'CM' || unitUp === 'METER' || unitUp === 'M';
         invMap.set(it.id, {
           sku: (it.sku || `KAIN-${it.id}`).trim(),
           name: it.name || `Bahan #${it.id}`,
-          unit: it.unit || 'METER',
+          type: typeLow,
+          unit: unitUp,
           cost_price: Number(it.cost_price || 0),
+          isKain,
         });
       }
 
       if (shouldRun('kain')) {
+        // Bersihkan item non-kain yang mungkin terlanjur masuk sebelumnya
+        await dst.query(`DELETE FROM master_kain WHERE jenis_kain NOT IN ('bahan', 'kain', 'Kain', 'Bahan') AND satuan NOT IN ('CM', 'METER', 'M')`).catch(() => {});
+        let kainCount = 0;
         for (const it of allInv) {
+          const unitUp = String(it.unit || 'CM').trim().toUpperCase();
+          const typeLow = String(it.type || '').trim().toLowerCase();
+          const isKain = typeLow === 'bahan' || typeLow === 'kain' || unitUp === 'CM' || unitUp === 'METER' || unitUp === 'M';
+          if (!isKain) continue;
+
           const skuKain = (it.sku || `KAIN-${it.id}`).trim().slice(0, 60);
+          const rawCost = Number(it.cost_price || 0);
+          const rawStock = Number(it.stock || 0);
+
+          // Semua kain distandarkan ke satuan CM (1 meter = 100 cm)
+          // harga_per_meter = harga 100 cm agar harga_per_meter / 100 = harga per CM tepat!
+          const isMeter = unitUp === 'METER' || unitUp === 'M';
+          const stokCm = isMeter ? Math.round(rawStock * 100) : Math.round(rawStock);
+          const hargaPerMeter = isMeter ? Math.round(rawCost) : Math.round(rawCost * 100);
+
           await dst.query(`
             INSERT INTO master_kain (
               kode_perusahaan, kode_sku_kain, nama_kain, jenis_kain,
               satuan, stok_kain, harga_per_meter, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
+            ) VALUES (?, ?, ?, ?, 'CM', ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
             ON DUPLICATE KEY UPDATE
               nama_kain = VALUES(nama_kain),
               jenis_kain = VALUES(jenis_kain),
-              satuan = VALUES(satuan),
+              satuan = 'CM',
               stok_kain = VALUES(stok_kain),
               harga_per_meter = VALUES(harga_per_meter),
               updated_at = VALUES(updated_at)
           `, [
             mapTenantCode(it.tenant_id), skuKain, (it.name || skuKain).slice(0, 250),
-            (it.type || 'Kain').slice(0, 98), (it.unit || 'METER').slice(0, 30),
-            Number(it.stock || 0), Number(it.cost_price || 0),
+            (it.type || 'bahan').slice(0, 98),
+            stokCm, hargaPerMeter,
             fmtDate(it.created_at), fmtDate(it.updated_at)
           ]);
           kainCount++;
         }
-        logStep('master_kain', kainCount);
+        logStep('master_kain (satuan CM)', kainCount);
       }
     }
 
-    // ─── 16. MASTER HPP (product_recipes + items + labors -> master_hpp_produk)
+    // ─── 16. MASTER HPP (Single Recipes + Auto-Satukan HPP Bundle) ───────────
     if (shouldRun('hpp')) {
       const twRec = tenantWhere('tenant_id');
       const [recipes] = await src.query(`SELECT * FROM product_recipes WHERE ${twRec.sql} ORDER BY id ASC`, twRec.params);
@@ -944,38 +980,53 @@ async function run() {
         recLaborsById.get(rl.product_recipe_id).push(rl);
       }
 
+      // Simpan hasil HPP per master_product_id untuk kalkulasi otomatis produk Bundle
+      const computedHppByProdId = new Map();
       let hppCount = 0;
       let detailCount = 0;
+
       for (const r of recipes) {
         const idKatHpp = `HPP-${r.id}`;
         const prod = prodMap.get(r.master_product_id);
         const namaKat = (r.name || prod?.name || `Resep HPP #${r.id}`).slice(0, 250);
         const batchQty = Math.max(1, Number(r.batch_qty || 1));
 
-        const details = [];
-        let sumTotal = 0;
+        const details = []; // Aksesoris + Jasa (Kain dipisah ke sku_kain & estimasi_kain agar tidak double count)
+        let subtotalKain = 0;
+        let totalKainCm = 0;
+        let primarySkuKain = null;
 
-        // Bahan dari product_recipe_items
+        // 16a. Bahan dari product_recipe_items
         for (const ri of (recItemsById.get(r.id) || [])) {
           const inv = invMap.get(ri.inventory_item_id);
-          const qty = Number(ri.quantity || 1);
-          const harga = Number(inv?.cost_price || 0);
-          const total = Math.round(qty * harga);
-          sumTotal += total;
-          details.push({
-            nama_jasa: (inv ? `${inv.name} (${inv.unit})` : `Bahan #${ri.inventory_item_id}`).slice(0, 250),
-            jumlah: qty,
-            harga,
-            total,
-          });
+          const rawQty = Number(ri.quantity || 0);
+          if (!inv) continue;
+
+          if (inv.isKain) {
+            const isMeter = inv.unit === 'METER' || inv.unit === 'M';
+            const qtyCm = isMeter ? Math.round(rawQty * 100) : Math.round(rawQty);
+            const pricePerCm = isMeter ? (inv.cost_price / 100) : inv.cost_price;
+            subtotalKain += Math.round(qtyCm * pricePerCm);
+            totalKainCm += qtyCm;
+            if (!primarySkuKain) primarySkuKain = inv.sku;
+          } else {
+            // Aksesoris (kancing, plastik, label, dll) -> masuk rincian detail HPP
+            const harga = Number(inv.cost_price || 0);
+            const total = Math.round(rawQty * harga);
+            details.push({
+              nama_jasa: `${inv.name} (${inv.unit})`.slice(0, 250),
+              jumlah: rawQty,
+              harga,
+              total,
+            });
+          }
         }
 
-        // Jasa dari product_recipe_labors
+        // 16b. Jasa dari product_recipe_labors
         for (const rl of (recLaborsById.get(r.id) || [])) {
           const qty = Number(rl.qty || 1);
           const harga = Number(rl.unit_cost || rl.default_cost || 0);
           const total = Math.round(qty * harga);
-          sumTotal += total;
           details.push({
             nama_jasa: (rl.service_name || 'Jasa Produksi').slice(0, 250),
             jumlah: qty,
@@ -984,7 +1035,9 @@ async function run() {
           });
         }
 
-        const totalHppPerPcs = Math.round(sumTotal / batchQty);
+        const totalBiayaJasa = details.reduce((s, d) => s + d.total, 0);
+        const totalHppPerPcs = Math.round((subtotalKain + totalBiayaJasa) / batchQty);
+        const kainCmPerPcs = Math.round(totalKainCm / batchQty);
 
         await dst.query(`
           INSERT INTO master_hpp_produk (
@@ -999,12 +1052,12 @@ async function run() {
             updated_at = VALUES(updated_at)
         `, [
           mapTenantCode(r.tenant_id), idKatHpp, namaKat,
-          prod ? `SKU: ${prod.sku} (Batch ${batchQty})` : `Batch ${batchQty}`,
+          prod ? `SKU: ${prod.sku} • Kain: ${kainCmPerPcs} cm` : `Batch ${batchQty}`,
           totalHppPerPcs, r.is_active === 0 ? 'Nonaktif' : 'Aktif',
           fmtDate(r.created_at), fmtDate(r.updated_at)
         ]);
 
-        // Refresh detail komponen HPP
+        // Refresh detail komponen (Aksesoris + Jasa)
         await dst.query('DELETE FROM detail_master_hpp_produk WHERE id_kategori_hpp = ?', [idKatHpp]);
         for (const d of details) {
           await dst.query(`
@@ -1014,18 +1067,116 @@ async function run() {
           detailCount++;
         }
 
-        // Hubungkan ke produk_master & isi harga_modal jika masih 0
+        // Hubungkan & update produk_master (sku_kain, estimasi_kain dalam CM, harga_modal)
         if (prod?.sku) {
           await dst.query(`
             UPDATE produk_master
             SET id_kategori_hpp = ?,
-                harga_modal = CASE WHEN COALESCE(harga_modal, 0) <= 0 THEN ? ELSE harga_modal END
+                sku_kain = COALESCE(?, sku_kain),
+                estimasi_kain = CASE WHEN ? > 0 THEN ? ELSE estimasi_kain END,
+                harga_modal = ?
             WHERE kode_sku = ?
-          `, [idKatHpp, totalHppPerPcs, prod.sku]);
+          `, [idKatHpp, primarySkuKain, kainCmPerPcs, String(kainCmPerPcs), totalHppPerPcs, prod.sku]);
+
+          computedHppByProdId.set(r.master_product_id, {
+            hpp: totalHppPerPcs,
+            kainCm: kainCmPerPcs,
+            skuKain: primarySkuKain,
+          });
         }
         hppCount++;
       }
-      logStep('master_hpp_produk', hppCount);
+
+      // 16c. AUTO-SATUKAN HPP PRODUK BUNDLE (Jumlahkan HPP & Kain CM seluruh produk anak)
+      let bundleHppCount = 0;
+      for (const [parentId, children] of bundleMap.entries()) {
+        const parentProd = prodMap.get(parentId);
+        if (!parentProd) continue;
+
+        let totalBundleHpp = 0;
+        let totalBundleKainCm = 0;
+        let primaryBundleKain = null;
+        const bundleDetails = [];
+        const bundleItemsFormatted = [];
+
+        for (const ch of children) {
+          const childCalc = computedHppByProdId.get(ch.child_id);
+          const childProd = prodMap.get(ch.child_id);
+          const childHpp = childCalc?.hpp ?? childProd?.cost_price ?? ch.child_cost ?? 0;
+          const childKainCm = childCalc?.kainCm ?? childProd?.est_kain_cm ?? 0;
+          const qty = Number(ch.qty || 1);
+          const subHpp = Math.round(childHpp * qty);
+
+          totalBundleHpp += subHpp;
+          totalBundleKainCm += Math.round(childKainCm * qty);
+          if (!primaryBundleKain && childCalc?.skuKain) primaryBundleKain = childCalc.skuKain;
+
+          bundleDetails.push({
+            nama_jasa: `${ch.nama_produk || ch.sku || 'Item Bundle'} (${ch.sku})`.slice(0, 250),
+            jumlah: qty,
+            harga: childHpp,
+            total: subHpp,
+          });
+          bundleItemsFormatted.push({
+            sku: ch.sku,
+            nama_produk: ch.nama_produk,
+            qty,
+            hpp: childHpp,
+          });
+        }
+
+        const idKatBundle = `HPP-BND-${parentId}`;
+        const namaKatBundle = `Bundle: ${parentProd.name}`.slice(0, 250);
+
+        await dst.query(`
+          INSERT INTO master_hpp_produk (
+            kode_perusahaan, id_kategori_hpp, nama_kategori_hpp, keterangan,
+            total_hpp, status
+          ) VALUES (?, ?, ?, ?, ?, 'Aktif')
+          ON DUPLICATE KEY UPDATE
+            nama_kategori_hpp = VALUES(nama_kategori_hpp),
+            keterangan = VALUES(keterangan),
+            total_hpp = VALUES(total_hpp),
+            updated_at = NOW()
+        `, [
+          mapTenantCode(parentProd.tenant_id), idKatBundle, namaKatBundle,
+          `Gabungan ${children.length} produk • Kain: ${totalBundleKainCm} cm`,
+          totalBundleHpp
+        ]);
+
+        await dst.query('DELETE FROM detail_master_hpp_produk WHERE id_kategori_hpp = ?', [idKatBundle]);
+        for (const d of bundleDetails) {
+          await dst.query(`
+            INSERT INTO detail_master_hpp_produk (id_kategori_hpp, nama_jasa, jumlah, harga, total)
+            VALUES (?, ?, ?, ?, ?)
+          `, [idKatBundle, d.nama_jasa, d.jumlah, d.harga, d.total]);
+          detailCount++;
+        }
+
+        await dst.query(`
+          UPDATE produk_master
+          SET tipe_set = 'Bundle / Set',
+              bundle_items = ?,
+              id_kategori_hpp = ?,
+              sku_kain = COALESCE(?, sku_kain),
+              estimasi_kain = CASE WHEN ? > 0 THEN ? ELSE estimasi_kain END,
+              harga_modal = ?
+          WHERE kode_sku = ?
+        `, [
+          JSON.stringify(bundleItemsFormatted),
+          idKatBundle,
+          primaryBundleKain,
+          totalBundleKainCm,
+          String(totalBundleKainCm),
+          totalBundleHpp,
+          parentProd.sku
+        ]);
+
+        bundleHppCount++;
+      }
+
+      logStep('master_hpp_produk (single)', hppCount);
+      logStep('master_hpp_produk (bundle)', bundleHppCount);
       logStep('detail_master_hpp_produk', detailCount);
     }
 

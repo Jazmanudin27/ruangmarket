@@ -39,7 +39,7 @@ export default function KainDesktopView() {
     nama_kain: '',
     jenis_kain: '',
     warna: '',
-    satuan: 'METER',
+    satuan: 'CM',
     stok_kain: 0,
     harga_per_meter: 25000,
     keterangan: ''
@@ -470,7 +470,7 @@ export default function KainDesktopView() {
                           {item.warna || '-'}
                         </td>
                         <td style={{ padding: '7px 10px', textAlign: 'center', color: '#64748b', fontWeight: '700', borderRight: '1px solid #e2e8f0' }}>
-                          {item.satuan || 'METER'}
+                          {item.satuan || 'CM'}
                         </td>
                         <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: '900', color: '#059669', fontSize: '12px', borderRight: '1px solid #e2e8f0' }}>
                           Rp {meterPrice.toLocaleString('id-ID')} / m

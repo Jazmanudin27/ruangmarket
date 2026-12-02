@@ -65,7 +65,7 @@ export async function handleKainRoutes(req, res, pathname, urlObj, { pool }) {
         const namaKain = String(item.nama_kain || item.nama || `Kain ${kodeSkuKain}`).trim();
         const jenisKain = item.jenis_kain ? String(item.jenis_kain).slice(0, 100) : null;
         const warna = item.warna ? String(item.warna).slice(0, 100) : null;
-        const satuan = String(item.satuan || 'METER').slice(0, 32);
+        const satuan = String(item.satuan || 'CM').slice(0, 32);
         const stokKain = Number(item.stok_kain || item.stok) || 0;
         const hargaPerMeter = Number(item.harga_per_meter || item.harga) || 0;
         const keterangan = item.keterangan ? String(item.keterangan) : null;
