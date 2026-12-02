@@ -96,6 +96,8 @@ export default function AdminLayout({ onSwitchToMobile }) {
   const laporanRef = useRef(null);
   const [isKeuanganOpen, setIsKeuanganOpen] = useState(false);
   const keuanganRef = useRef(null);
+  const [isGudangJadiOpen, setIsGudangJadiOpen] = useState(false);
+  const gudangJadiRef = useRef(null);
   const [isCompanyDropdownOpen, setIsCompanyDropdownOpen] = useState(false);
   const companyDropdownRef = useRef(null);
   const [companies, setCompanies] = useState(getCompanies);
@@ -124,6 +126,9 @@ export default function AdminLayout({ onSwitchToMobile }) {
       }
       if (keuanganRef.current && !keuanganRef.current.contains(event.target)) {
         setIsKeuanganOpen(false);
+      }
+      if (gudangJadiRef.current && !gudangJadiRef.current.contains(event.target)) {
+        setIsGudangJadiOpen(false);
       }
       if (userDropdownRef.current && !userDropdownRef.current.contains(event.target)) {
         setIsUserDropdownOpen(false);
@@ -215,6 +220,7 @@ export default function AdminLayout({ onSwitchToMobile }) {
     setIsMarketplaceOpen(false);
     setIsLaporanOpen(false);
     setIsKeuanganOpen(false);
+    setIsGudangJadiOpen(false);
   };
 
   const toggleFullscreen = () => {
@@ -1269,89 +1275,154 @@ export default function AdminLayout({ onSwitchToMobile }) {
               )}
             </div>
 
-            {/* 6. Mutasi Barang (Masuk & Keluar) */}
-            <button
-              type="button"
-              onClick={() => changeTab('mutasi_barang')}
-              style={{
-                height: '24px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '4px',
-                padding: '0 8px',
-                borderRadius: '5px',
-                border: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.08)',
-                backgroundColor: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '#0284c7' : 'rgba(255, 255, 255, 0.05)',
-                color: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '#ffffff' : '#cbd5e1',
-                fontSize: '11px',
-                fontWeight: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '800' : '600',
-                lineHeight: 1,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap',
-                boxShadow: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '0 0 10px rgba(2, 132, 199, 0.5)' : 'none'
-              }}
-              onMouseEnter={(e) => {
-                if (activeTab !== 'mutasi_barang' && activeTab !== 'mutasi_stok') {
-                  e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.15)';
-                  e.currentTarget.style.borderColor = 'rgba(56, 189, 248, 0.3)';
-                  e.currentTarget.style.color = '#ffffff';
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (activeTab !== 'mutasi_barang' && activeTab !== 'mutasi_stok') {
-                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.05)';
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)';
-                  e.currentTarget.style.color = '#cbd5e1';
-                }
-              }}
-            >
-              <Boxes size={13} color={(activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '#ffffff' : '#38bdf8'} style={{ flexShrink: 0 }} />
-              <span>Mutasi Barang</span>
-            </button>
+            {/* 6. Gudang Jadi (Dropdown: Mutasi Barang & Penitipan Barang) */}
+            <div style={{ position: 'relative' }} ref={gudangJadiRef}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsGudangJadiOpen(prev => !prev);
+                }}
+                style={{
+                  height: '24px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '4px',
+                  padding: '0 8px',
+                  borderRadius: '5px',
+                  border: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen) ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.08)',
+                  backgroundColor: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen) ? '#0284c7' : 'rgba(255, 255, 255, 0.05)',
+                  color: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen) ? '#ffffff' : '#cbd5e1',
+                  fontSize: '11px',
+                  fontWeight: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen) ? '800' : '600',
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  whiteSpace: 'nowrap',
+                  boxShadow: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen) ? '0 0 10px rgba(2, 132, 199, 0.5)' : 'none'
+                }}
+                onMouseEnter={(e) => {
+                  const isActive = activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen;
+                  if (!isActive) {
+                    e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.15)';
+                    e.currentTarget.style.borderColor = 'rgba(56, 189, 248, 0.3)';
+                    e.currentTarget.style.color = '#ffffff';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  const isActive = activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen;
+                  if (!isActive) {
+                    e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.05)';
+                    e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)';
+                    e.currentTarget.style.color = '#cbd5e1';
+                  }
+                }}
+              >
+                <Warehouse size={13} color={(activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen) ? '#ffffff' : '#38bdf8'} style={{ flexShrink: 0 }} />
+                <span>Gudang Jadi</span>
+                <ChevronDown
+                  size={12}
+                  color={(activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok' || activeTab === 'penitipan_barang' || activeTab === 'penitipan' || isGudangJadiOpen) ? '#ffffff' : '#94a3b8'}
+                  style={{
+                    transform: isGudangJadiOpen ? 'rotate(180deg)' : 'none',
+                    transition: 'transform 0.15s ease',
+                    marginLeft: '1px'
+                  }}
+                />
+              </button>
 
-            {/* 7. Penitipan Barang (Konsinyasi) */}
-            <button
-              type="button"
-              onClick={() => changeTab('penitipan_barang')}
-              style={{
-                height: '24px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '4px',
-                padding: '0 8px',
-                borderRadius: '5px',
-                border: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.08)',
-                backgroundColor: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '#0284c7' : 'rgba(255, 255, 255, 0.05)',
-                color: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '#ffffff' : '#cbd5e1',
-                fontSize: '11px',
-                fontWeight: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '800' : '600',
-                lineHeight: 1,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap',
-                boxShadow: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '0 0 10px rgba(2, 132, 199, 0.5)' : 'none'
-              }}
-              onMouseEnter={(e) => {
-                if (activeTab !== 'penitipan_barang' && activeTab !== 'penitipan') {
-                  e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.15)';
-                  e.currentTarget.style.borderColor = 'rgba(56, 189, 248, 0.3)';
-                  e.currentTarget.style.color = '#ffffff';
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (activeTab !== 'penitipan_barang' && activeTab !== 'penitipan') {
-                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.05)';
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)';
-                  e.currentTarget.style.color = '#cbd5e1';
-                }
-              }}
-            >
-              <Warehouse size={13} color={(activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '#ffffff' : '#38bdf8'} style={{ flexShrink: 0 }} />
-              <span>Penitipan Barang</span>
-            </button>
+              {isGudangJadiOpen && (
+                <div style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: '100%',
+                  marginTop: '6px',
+                  backgroundColor: '#0f172a',
+                  borderRadius: '8px',
+                  border: '1px solid #334155',
+                  boxShadow: '0 12px 30px rgba(0, 0, 0, 0.6)',
+                  padding: '5px',
+                  minWidth: '185px',
+                  zIndex: 2000,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px'
+                }}>
+                  {/* Submenu 1: Mutasi Barang */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      changeTab('mutasi_barang');
+                      setIsGudangJadiOpen(false);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'flex-start',
+                      gap: '8px',
+                      width: '100%',
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? 'rgba(2, 132, 199, 0.2)' : 'transparent',
+                      color: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '#38bdf8' : '#cbd5e1',
+                      fontSize: '11.5px',
+                      fontWeight: (activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '800' : '600',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'background-color 0.15s ease'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (activeTab !== 'mutasi_barang' && activeTab !== 'mutasi_stok') e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
+                    }}
+                    onMouseLeave={(e) => {
+                      if (activeTab !== 'mutasi_barang' && activeTab !== 'mutasi_stok') e.currentTarget.style.backgroundColor = 'transparent';
+                    }}
+                  >
+                    <Boxes size={14} color={(activeTab === 'mutasi_barang' || activeTab === 'mutasi_stok') ? '#38bdf8' : '#94a3b8'} style={{ flexShrink: 0 }} />
+                    <span style={{ textAlign: 'left', flex: 1 }}>Mutasi Barang</span>
+                  </button>
+
+                  {/* Submenu 2: Penitipan Barang */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      changeTab('penitipan_barang');
+                      setIsGudangJadiOpen(false);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'flex-start',
+                      gap: '8px',
+                      width: '100%',
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? 'rgba(2, 132, 199, 0.2)' : 'transparent',
+                      color: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '#38bdf8' : '#cbd5e1',
+                      fontSize: '11.5px',
+                      fontWeight: (activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '800' : '600',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'background-color 0.15s ease'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (activeTab !== 'penitipan_barang' && activeTab !== 'penitipan') e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
+                    }}
+                    onMouseLeave={(e) => {
+                      if (activeTab !== 'penitipan_barang' && activeTab !== 'penitipan') e.currentTarget.style.backgroundColor = 'transparent';
+                    }}
+                  >
+                    <Warehouse size={14} color={(activeTab === 'penitipan_barang' || activeTab === 'penitipan') ? '#38bdf8' : '#94a3b8'} style={{ flexShrink: 0 }} />
+                    <span style={{ textAlign: 'left', flex: 1 }}>Penitipan Barang</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* 8. Laporan (Dropdown) */}
             <div style={{ position: 'relative' }} ref={laporanRef}>
