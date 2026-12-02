@@ -261,6 +261,15 @@ export async function initDb() {
       await conn.query(`ALTER TABLE produk_marketplace ADD COLUMN foto_produk TEXT`);
     } catch (e) {}
     try {
+      await conn.query(`ALTER TABLE produk_marketplace ADD COLUMN kode_sku_master VARCHAR(255) NULL`);
+    } catch (e) {}
+    try {
+      await conn.query(`ALTER TABLE produk_marketplace ADD COLUMN id_varian_marketplace VARCHAR(128) NULL`);
+    } catch (e) {}
+    try {
+      await conn.query(`ALTER TABLE produk_marketplace ADD INDEX idx_sku_master (kode_sku_master)`);
+    } catch (e) {}
+    try {
       await conn.query(`ALTER TABLE produk_master ADD COLUMN foto_produk TEXT`);
     } catch (e) {}
 

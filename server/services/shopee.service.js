@@ -926,5 +926,43 @@ export class ShopeeService {
     const errMsg = result.json?.message || result.json?.error || 'Shopee belum merilis file PDF resi gabungan untuk pesanan-pesanan ini.';
     throw new Error(errMsg);
   }
+
+  // 11. Update SKU Produk / Varian langsung di Shopee Seller Center
+  async updateSku(shopId, accessToken, itemId, modelId, newSku) {
+    const sku = String(newSku || '').trim();
+    const sId = String(shopId || '');
+    const itemNum = Number(itemId);
+
+    if (!itemNum || itemNum <= 0) {
+      throw new Error('Item ID Shopee tidak valid');
+    }
+    if (!sku) {
+      throw new Error('SKU baru tidak boleh kosong');
+    }
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const hasModel = modelId && String(modelId) !== '0' && String(modelId) !== '' && !isNaN(Number(modelId));
+
+    const path = hasModel ? '/api/v2/product/update_model' : '/api/v2/product/update_item';
+    const sign = this.generateSignature(path, timestamp, accessToken, sId);
+    const query = new URLSearchParams({
+      partner_id: this.partnerId,
+      timestamp,
+      access_token: accessToken,
+      shop_id: sId,
+      sign
+    });
+
+    const url = `${this.baseUrl}${path}?${query.toString()}`;
+    const payload = hasModel
+      ? { item_id: itemNum, model: [{ model_id: Number(modelId), model_sku: sku }] }
+      : { item_id: itemNum, item_sku: sku };
+
+    const res = await this.requestPost(url, payload);
+    if (res.error && res.error !== '') {
+      throw new Error(`Shopee Update SKU Error: ${res.message || res.error}`);
+    }
+    return res;
+  }
 }
 

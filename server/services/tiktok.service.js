@@ -416,4 +416,101 @@ export class TiktokService {
       }).on('error', reject);
     });
   }
+
+  // 8. Ambil Detail Produk TikTok Shop (untuk keperluan edit SKU tanpa merusak varian lain)
+  async getProductDetail(accessToken, shopCipher, productId) {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const path = `/product/202309/products/${productId}`;
+    const queryObj = {
+      app_key: this.appKey,
+      timestamp,
+      shop_cipher: shopCipher
+    };
+    const sign = this.generateSignature(path, queryObj, '');
+    queryObj.sign = sign;
+
+    const url = `${this.baseUrl}${path}?${new URLSearchParams(queryObj).toString()}`;
+    const res = await this.request('GET', url, {
+      'x-tts-access-token': accessToken
+    });
+    if (res.code !== 0) {
+      throw new Error(`TikTok Get Product Error: ${res.message || 'Unknown'} (Code ${res.code})`);
+    }
+    return res.data;
+  }
+
+  // 9. Update SKU Varian Produk langsung di TikTok Shop Seller Center (Partial Edit)
+  async updateSku(accessToken, shopCipher, productId, skuId, newSku) {
+    const sku = String(newSku || '').trim();
+    if (!productId) {
+      throw new Error('Product ID TikTok tidak valid');
+    }
+    if (!sku) {
+      throw new Error('SKU baru tidak boleh kosong');
+    }
+
+    const detail = await this.getProductDetail(accessToken, shopCipher, productId);
+    const existingSkus = Array.isArray(detail?.skus) ? detail.skus : [];
+    if (existingSkus.length === 0) {
+      throw new Error('Produk TikTok tidak memiliki daftar SKU');
+    }
+
+    let targetIdx = existingSkus.findIndex(s => String(s.id) === String(skuId));
+    if (targetIdx === -1 && existingSkus.length === 1) {
+      targetIdx = 0;
+    }
+    if (targetIdx === -1) {
+      throw new Error('Varian SKU TikTok tidak ditemukan pada produk ini');
+    }
+
+    const updatedSkus = existingSkus.map((s, idx) => {
+      const entry = {
+        id: String(s.id),
+        seller_sku: idx === targetIdx ? sku : (s.seller_sku || '')
+      };
+      if (Array.isArray(s.sales_attributes) && s.sales_attributes.length > 0) {
+        entry.sales_attributes = s.sales_attributes.map(sa => ({
+          id: sa.id,
+          name: sa.name,
+          value_id: sa.value_id,
+          value_name: sa.value_name,
+          ...(sa.sku_img ? { sku_img: sa.sku_img } : {})
+        }));
+      }
+      if (s.price) {
+        entry.price = {
+          amount: String(s.price.tax_exclusive_price || s.price.sale_price || s.price.amount || '0'),
+          currency: s.price.currency || 'IDR'
+        };
+      }
+      if (Array.isArray(s.inventory) && s.inventory.length > 0) {
+        entry.inventory = s.inventory.map(inv => ({
+          warehouse_id: inv.warehouse_id,
+          quantity: Number(inv.quantity || 0)
+        }));
+      }
+      return entry;
+    });
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const path = `/product/202309/products/${productId}/partial_edit`;
+    const queryObj = {
+      app_key: this.appKey,
+      timestamp,
+      shop_cipher: shopCipher
+    };
+    const bodyJson = JSON.stringify({ skus: updatedSkus });
+    const sign = this.generateSignature(path, queryObj, bodyJson);
+    queryObj.sign = sign;
+
+    const url = `${this.baseUrl}${path}?${new URLSearchParams(queryObj).toString()}`;
+    const res = await this.request('POST', url, {
+      'x-tts-access-token': accessToken
+    }, bodyJson);
+
+    if (res.code !== 0) {
+      throw new Error(`TikTok Update SKU Error: ${res.message || 'Unknown'} (Code ${res.code})`);
+    }
+    return res;
+  }
 }
