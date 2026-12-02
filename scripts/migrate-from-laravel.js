@@ -877,6 +877,158 @@ async function run() {
       logStep('penitipan_barang', conCount);
     }
 
+    // ─── 15. MASTER KAIN / BAHAN (inventory_items + materials -> master_kain) ─
+    const invMap = new Map(); // inventory_item_id -> { sku, name, unit, cost_price }
+    if (shouldRun('kain') || shouldRun('hpp')) {
+      const twInv = tenantWhere('tenant_id');
+      const [invItems] = await src.query(`SELECT * FROM inventory_items WHERE ${twInv.sql}`, twInv.params);
+      let matItems = [];
+      try {
+        const [mRows] = await src.query(`SELECT * FROM materials WHERE ${twInv.sql}`, twInv.params);
+        matItems = mRows;
+      } catch (_) {}
+
+      const allInv = [...invItems, ...matItems];
+      let kainCount = 0;
+      for (const it of invItems) {
+        invMap.set(it.id, {
+          sku: (it.sku || `KAIN-${it.id}`).trim(),
+          name: it.name || `Bahan #${it.id}`,
+          unit: it.unit || 'METER',
+          cost_price: Number(it.cost_price || 0),
+        });
+      }
+
+      if (shouldRun('kain')) {
+        for (const it of allInv) {
+          const skuKain = (it.sku || `KAIN-${it.id}`).trim().slice(0, 60);
+          await dst.query(`
+            INSERT INTO master_kain (
+              kode_perusahaan, kode_sku_kain, nama_kain, jenis_kain,
+              satuan, stok_kain, harga_per_meter, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
+            ON DUPLICATE KEY UPDATE
+              nama_kain = VALUES(nama_kain),
+              jenis_kain = VALUES(jenis_kain),
+              satuan = VALUES(satuan),
+              stok_kain = VALUES(stok_kain),
+              harga_per_meter = VALUES(harga_per_meter),
+              updated_at = VALUES(updated_at)
+          `, [
+            mapTenantCode(it.tenant_id), skuKain, (it.name || skuKain).slice(0, 250),
+            (it.type || 'Kain').slice(0, 98), (it.unit || 'METER').slice(0, 30),
+            Number(it.stock || 0), Number(it.cost_price || 0),
+            fmtDate(it.created_at), fmtDate(it.updated_at)
+          ]);
+          kainCount++;
+        }
+        logStep('master_kain', kainCount);
+      }
+    }
+
+    // ─── 16. MASTER HPP (product_recipes + items + labors -> master_hpp_produk)
+    if (shouldRun('hpp')) {
+      const twRec = tenantWhere('tenant_id');
+      const [recipes] = await src.query(`SELECT * FROM product_recipes WHERE ${twRec.sql} ORDER BY id ASC`, twRec.params);
+      const [recItems] = await src.query(`SELECT * FROM product_recipe_items ORDER BY id ASC`);
+      const [recLabors] = await src.query(`SELECT * FROM product_recipe_labors ORDER BY id ASC`);
+
+      const recItemsById = new Map();
+      for (const ri of recItems) {
+        if (!recItemsById.has(ri.product_recipe_id)) recItemsById.set(ri.product_recipe_id, []);
+        recItemsById.get(ri.product_recipe_id).push(ri);
+      }
+      const recLaborsById = new Map();
+      for (const rl of recLabors) {
+        if (!recLaborsById.has(rl.product_recipe_id)) recLaborsById.set(rl.product_recipe_id, []);
+        recLaborsById.get(rl.product_recipe_id).push(rl);
+      }
+
+      let hppCount = 0;
+      let detailCount = 0;
+      for (const r of recipes) {
+        const idKatHpp = `HPP-${r.id}`;
+        const prod = prodMap.get(r.master_product_id);
+        const namaKat = (r.name || prod?.name || `Resep HPP #${r.id}`).slice(0, 250);
+        const batchQty = Math.max(1, Number(r.batch_qty || 1));
+
+        const details = [];
+        let sumTotal = 0;
+
+        // Bahan dari product_recipe_items
+        for (const ri of (recItemsById.get(r.id) || [])) {
+          const inv = invMap.get(ri.inventory_item_id);
+          const qty = Number(ri.quantity || 1);
+          const harga = Number(inv?.cost_price || 0);
+          const total = Math.round(qty * harga);
+          sumTotal += total;
+          details.push({
+            nama_jasa: (inv ? `${inv.name} (${inv.unit})` : `Bahan #${ri.inventory_item_id}`).slice(0, 250),
+            jumlah: qty,
+            harga,
+            total,
+          });
+        }
+
+        // Jasa dari product_recipe_labors
+        for (const rl of (recLaborsById.get(r.id) || [])) {
+          const qty = Number(rl.qty || 1);
+          const harga = Number(rl.unit_cost || rl.default_cost || 0);
+          const total = Math.round(qty * harga);
+          sumTotal += total;
+          details.push({
+            nama_jasa: (rl.service_name || 'Jasa Produksi').slice(0, 250),
+            jumlah: qty,
+            harga,
+            total,
+          });
+        }
+
+        const totalHppPerPcs = Math.round(sumTotal / batchQty);
+
+        await dst.query(`
+          INSERT INTO master_hpp_produk (
+            kode_perusahaan, id_kategori_hpp, nama_kategori_hpp, keterangan,
+            total_hpp, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
+          ON DUPLICATE KEY UPDATE
+            nama_kategori_hpp = VALUES(nama_kategori_hpp),
+            keterangan = VALUES(keterangan),
+            total_hpp = VALUES(total_hpp),
+            status = VALUES(status),
+            updated_at = VALUES(updated_at)
+        `, [
+          mapTenantCode(r.tenant_id), idKatHpp, namaKat,
+          prod ? `SKU: ${prod.sku} (Batch ${batchQty})` : `Batch ${batchQty}`,
+          totalHppPerPcs, r.is_active === 0 ? 'Nonaktif' : 'Aktif',
+          fmtDate(r.created_at), fmtDate(r.updated_at)
+        ]);
+
+        // Refresh detail komponen HPP
+        await dst.query('DELETE FROM detail_master_hpp_produk WHERE id_kategori_hpp = ?', [idKatHpp]);
+        for (const d of details) {
+          await dst.query(`
+            INSERT INTO detail_master_hpp_produk (id_kategori_hpp, nama_jasa, jumlah, harga, total)
+            VALUES (?, ?, ?, ?, ?)
+          `, [idKatHpp, d.nama_jasa, d.jumlah, d.harga, d.total]);
+          detailCount++;
+        }
+
+        // Hubungkan ke produk_master & isi harga_modal jika masih 0
+        if (prod?.sku) {
+          await dst.query(`
+            UPDATE produk_master
+            SET id_kategori_hpp = ?,
+                harga_modal = CASE WHEN COALESCE(harga_modal, 0) <= 0 THEN ? ELSE harga_modal END
+            WHERE kode_sku = ?
+          `, [idKatHpp, totalHppPerPcs, prod.sku]);
+        }
+        hppCount++;
+      }
+      logStep('master_hpp_produk', hppCount);
+      logStep('detail_master_hpp_produk', detailCount);
+    }
+
     console.log('============================================================');
     console.log(' MIGRASI SELESAI 100%!');
     console.log('============================================================');
