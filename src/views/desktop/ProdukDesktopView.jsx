@@ -3059,19 +3059,23 @@ export default function ProdukView() {
                 </th>
                 <th style={{ padding: '5px 8px', textAlign: 'center', width: '45px', border: '1px solid #cbd5e1' }}>NO</th>
                 <th style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>NAMA PRODUK & SKU</th>
-                <th style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>KATEGORI & VARIAN</th>
-                <th style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>ESTIMASI KAIN (CM & HARGA)</th>
-                <th style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>JUMLAH STOK TERSEDIA</th>
-                <th style={{ padding: '5px 8px', textAlign: 'right', border: '1px solid #cbd5e1' }}>HARGA HPP</th>
-                <th style={{ padding: '5px 8px', textAlign: 'right', border: '1px solid #cbd5e1' }}>HARGA JUAL</th>
-                <th style={{ padding: '5px 8px', textAlign: 'center', width: '130px', border: '1px solid #cbd5e1' }}>TOKO MARKETPLACE</th>
+                {viewMode !== 'grouped' && (
+                  <>
+                    <th style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>KATEGORI & VARIAN</th>
+                    <th style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>ESTIMASI KAIN (CM & HARGA)</th>
+                    <th style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>JUMLAH STOK TERSEDIA</th>
+                    <th style={{ padding: '5px 8px', textAlign: 'right', border: '1px solid #cbd5e1' }}>HARGA HPP</th>
+                    <th style={{ padding: '5px 8px', textAlign: 'right', border: '1px solid #cbd5e1' }}>HARGA JUAL</th>
+                    <th style={{ padding: '5px 8px', textAlign: 'center', width: '130px', border: '1px solid #cbd5e1' }}>TOKO MARKETPLACE</th>
+                  </>
+                )}
                 <th style={{ padding: '5px 8px', textAlign: 'center', width: '140px', border: '1px solid #cbd5e1' }}>AKSI</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan="10" style={{ padding: '48px 16px', textAlign: 'center', backgroundColor: '#fbfcfe', border: '1px solid #cbd5e1' }}>
+                  <td colSpan={viewMode === 'grouped' ? 4 : 10} style={{ padding: '48px 16px', textAlign: 'center', backgroundColor: '#fbfcfe', border: '1px solid #cbd5e1' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
                       <div style={{
                         width: '46px',
@@ -3098,7 +3102,7 @@ export default function ProdukView() {
                 </tr>
               ) : (viewMode === 'grouped' ? groupedList.length === 0 : paginatedList.length === 0) ? (
                 <tr>
-                  <td colSpan="10" style={{ padding: '24px 16px', textAlign: 'center', color: '#64748b', border: '1px solid #cbd5e1' }}>
+                  <td colSpan={viewMode === 'grouped' ? 4 : 10} style={{ padding: '24px 16px', textAlign: 'center', color: '#64748b', border: '1px solid #cbd5e1' }}>
                     <Package size={32} color="#cbd5e1" style={{ marginBottom: '6px' }} />
                     <div style={{ fontWeight: '700', fontSize: '13px', color: '#334155' }}>Tidak ada produk ditemukan</div>
                     <div style={{ fontSize: '11px', marginTop: '2px' }}>Coba ubah kata kunci pencarian atau reset filter.</div>
@@ -3116,13 +3120,6 @@ export default function ProdukView() {
                   const sizeChips = Array.from(new Set(variants.map(v => v.size_label).filter(Boolean)));
                   const visibleChips = sizeChips.slice(0, 6);
                   const remainingChips = sizeChips.length - visibleChips.length;
-
-                  const hppMin = Number(group.min_harga_modal || 0);
-                  const hppMax = Number(group.max_harga_modal || 0);
-                  const jualMin = Number(group.min_harga_jual || 0);
-                  const jualMax = Number(group.max_harga_jual || 0);
-                  const minEst = Number(group.min_estimasi_kain || 0);
-                  const maxEst = Number(group.max_estimasi_kain || 0);
 
                   return (
                     <tr
@@ -3241,170 +3238,6 @@ export default function ProdukView() {
                             </div>
                           </div>
                         </div>
-                      </td>
-
-                      {/* KATEGORI & STATUS GROUP */}
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginBottom: '2px' }}>
-                          <span style={{
-                            display: 'inline-block',
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: '700',
-                            backgroundColor: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe'
-                          }}>
-                            {group.kategori || 'Umum'}
-                          </span>
-                          <span style={{
-                            display: 'inline-block',
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: '700',
-                            backgroundColor: (group.tipe_set === 'Satu Setel' || group.tipe_set === 'Bundle') ? '#f5f3ff' : '#f1f5f9',
-                            color: (group.tipe_set === 'Satu Setel' || group.tipe_set === 'Bundle') ? '#6d28d9' : '#475569',
-                            border: (group.tipe_set === 'Satu Setel' || group.tipe_set === 'Bundle') ? '1px solid #ddd6fe' : '1px solid #cbd5e1'
-                          }}>
-                            {group.tipe_set || 'Single'}
-                          </span>
-                          <span style={{
-                            display: 'inline-block',
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: '700',
-                            backgroundColor: group.status_order === 'PO' ? '#fff7ed' : group.status_order === 'Campuran' ? '#fef3c7' : '#f0fdf4',
-                            color: group.status_order === 'PO' ? '#c2410c' : group.status_order === 'Campuran' ? '#92400e' : '#15803d',
-                            border: group.status_order === 'PO' ? '1px solid #fed7aa' : group.status_order === 'Campuran' ? '1px solid #fde68a' : '1px solid #bbf7d0'
-                          }}>
-                            {group.status_order || 'Ready Stok'}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '10.5px', color: '#4f46e5', fontWeight: '700' }}>
-                          Klik untuk buka rincian {group.total_varian} SKU
-                        </div>
-                      </td>
-
-                      {/* ESTIMASI KAIN RINGKAS */}
-                      <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', verticalAlign: 'middle' }}>
-                        <div style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          background: 'linear-gradient(135deg, #f0fdf4 0%, #f0f9ff 100%)',
-                          border: '1px solid #bae6fd',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '2px',
-                          minWidth: '185px'
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                            <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '11px' }}>
-                              {group.nama_kain || group.sku_kain || '-'}
-                            </span>
-                            <span style={{
-                              padding: '1px 5px',
-                              borderRadius: '4px',
-                              backgroundColor: '#ffffff',
-                              color: '#0284c7',
-                              fontSize: '9.5px',
-                              fontWeight: '800',
-                              border: '1px solid #bfdbfe',
-                              whiteSpace: 'nowrap'
-                            }}>
-                              {minEst === maxEst ? `${minEst} CM` : `${minEst}–${maxEst} CM`}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '9.5px', color: '#64748b' }}>
-                            @Rp {Number(group.harga_kain_cm || 0).toLocaleString('id-ID')}/CM
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* TOTAL STOK GROUP */}
-                      <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                        <span style={{
-                          display: 'inline-block',
-                          padding: '2px 10px',
-                          borderRadius: '4px',
-                          fontSize: '11px',
-                          fontWeight: '800',
-                          backgroundColor: group.total_stok > 5 ? '#ecfdf5' : group.total_stok > 0 ? '#fffbeb' : '#fef2f2',
-                          color: group.total_stok > 5 ? '#059669' : group.total_stok > 0 ? '#d97706' : '#dc2626',
-                          border: group.total_stok > 5 ? '1px solid #a7f3d0' : group.total_stok > 0 ? '1px solid #fde68a' : '1px solid #fecaca',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          {group.total_stok} {group.satuan || 'PCS'}
-                        </span>
-                        {(group.stok_habis_count > 0 || group.stok_menipis_count > 0) && (
-                          <div style={{ fontSize: '9.5px', color: group.stok_habis_count > 0 ? '#dc2626' : '#d97706', fontWeight: '700', marginTop: '2px' }}>
-                            {group.stok_habis_count > 0 ? `${group.stok_habis_count} habis` : ''}
-                            {group.stok_habis_count > 0 && group.stok_menipis_count > 0 ? ' • ' : ''}
-                            {group.stok_menipis_count > 0 ? `${group.stok_menipis_count} menipis` : ''}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* RENTANG HARGA HPP */}
-                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: '700', color: '#475569', fontSize: '11.5px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
-                        {hppMin === hppMax ? formatRupiah(hppMin) : `${formatRupiah(hppMin)} – ${formatRupiah(hppMax)}`}
-                      </td>
-
-                      {/* RENTANG HARGA JUAL */}
-                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: '800', color: '#059669', fontSize: '11.5px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
-                        {jualMin === jualMax ? formatRupiah(jualMin) : `${formatRupiah(jualMin)} – ${formatRupiah(jualMax)}`}
-                      </td>
-
-                      {/* TOKO MARKETPLACE GROUP */}
-                      <td
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}
-                      >
-                        {group.toko_terhubung && group.toko_terhubung.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenIntegrasi({
-                              id: group.sku_induk,
-                              sku: group.sku_induk,
-                              nama_produk: group.nama_produk,
-                              toko_terhubung: group.toko_terhubung
-                            })}
-                            title="Klik untuk melihat Detail Integrasi Toko Marketplace"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '3px 8px',
-                              borderRadius: '5px',
-                              border: 'none',
-                              backgroundColor: '#059669',
-                              color: '#ffffff',
-                              fontSize: '11px',
-                              fontWeight: '800',
-                              cursor: 'pointer',
-                              boxShadow: '0 1px 2px rgba(5, 150, 105, 0.3)'
-                            }}
-                          >
-                            <Store size={12} />
-                            <span>{group.toko_terhubung.length} Toko</span>
-                          </button>
-                        ) : (
-                          <span style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: '700',
-                            backgroundColor: '#f8fafc',
-                            color: '#94a3b8',
-                            border: '1px dashed #cbd5e1'
-                          }}>
-                            Belum Terhubung
-                          </span>
-                        )}
                       </td>
 
                       {/* AKSI GROUP: BUKA MODAL FULLSCREEN RINCIAN */}
