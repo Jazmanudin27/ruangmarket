@@ -62,7 +62,12 @@ export async function handleHPPProdukRoutes(req, res, pathname, urlObj, { pool, 
       const numMatch = rawEst.match(/([0-9]+(\.[0-9]+)?)/);
       let panjangKainCm = numMatch ? Math.round(parseFloat(numMatch[1])) : 0;
       const hargaMeter = Number(prod.kain_harga_meter || 0);
-      let hargaKainCm = hargaMeter > 0 ? Math.round(hargaMeter / 100) : (hasLinkedKain ? 150 : 0);
+      let hargaKainCm = hargaMeter > 0 ? Math.round(hargaMeter / 100) : 150;
+
+      // Jika bukan bundle dan panjang kain belum diset tapi punya harga_modal, gunakan default 120 cm
+      if (!isBundleHpp && panjangKainCm <= 0 && Number(prod.harga_modal || 0) > 0 && !prod.id_kategori_hpp) {
+        panjangKainCm = 120;
+      }
       // Untuk bundle, kain sudah termasuk di dalam HPP masing-masing item anak -> jangan double count
       if (isBundleHpp) {
         panjangKainCm = 0;
@@ -90,30 +95,30 @@ export async function handleHPPProdukRoutes(req, res, pathname, urlObj, { pool, 
 
       const savedModal = Number(prod.harga_modal || 0);
 
-      // Jika produk belum punya rincian resep di DB, sesuaikan agar total rincian 100% SAMA dengan HPP Saat Ini
+      // Default komponen jasa tetap ditampilkan jika produk belum punya resep di DB
       if (jasaDetails.length === 0) {
+        jasaDetails = [
+          { nama_jasa: 'Jasa Potong Pola', jumlah: 1, harga: 2000, total: 2000 },
+          { nama_jasa: 'Jasa Jahit & Obras', jumlah: 1, harga: 7500, total: 7500 },
+          { nama_jasa: 'Finishing & Pasang Kancing', jumlah: 1, harga: 1500, total: 1500 },
+          { nama_jasa: 'BOP & Kemasan Plastik/Label', jumlah: 1, harga: 2000, total: 2000 }
+        ];
+
+        // Jika harga_modal > (kain + default jasa), tambahkan baris selisih agar total 100% SAMA dengan HPP Saat Ini
         if (savedModal > 0) {
-          if (!hasLinkedKain || subtotalKain > savedModal) {
+          const defaultJasaSum = jasaDetails.reduce((s, it) => s + it.total, 0);
+          if (subtotalKain + defaultJasaSum < savedModal) {
+            const selisih = savedModal - (subtotalKain + defaultJasaSum);
+            jasaDetails.push({
+              nama_jasa: 'Biaya Bahan Pendukung / Lainnya',
+              jumlah: 1,
+              harga: selisih,
+              total: selisih
+            });
+          } else if (subtotalKain > savedModal) {
             panjangKainCm = 0;
-            hargaKainCm = 0;
             subtotalKain = 0;
           }
-          const sisaBiaya = Math.max(0, savedModal - subtotalKain);
-          jasaDetails = [
-            {
-              nama_jasa: hasLinkedKain && subtotalKain > 0 ? 'Biaya Jasa & Produksi (Sesuai HPP Master)' : 'HPP Master Produk (Belum Dirinci)',
-              jumlah: 1,
-              harga: sisaBiaya,
-              total: sisaBiaya
-            }
-          ];
-        } else {
-          jasaDetails = [
-            { nama_jasa: 'Jasa Potong Pola', jumlah: 1, harga: 2000, total: 2000 },
-            { nama_jasa: 'Jasa Jahit & Obras', jumlah: 1, harga: 7500, total: 7500 },
-            { nama_jasa: 'Finishing & Pasang Kancing', jumlah: 1, harga: 1500, total: 1500 },
-            { nama_jasa: 'BOP & Kemasan Plastik/Label', jumlah: 1, harga: 2000, total: 2000 }
-          ];
         }
       }
 
