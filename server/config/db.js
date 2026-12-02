@@ -309,6 +309,12 @@ export async function initDb() {
       await conn.query(`ALTER TABLE produk_master ADD COLUMN estimasi_kain VARCHAR(100) DEFAULT '200'`);
     } catch (e) {}
     try {
+      await conn.query(`ALTER TABLE produk_master ADD COLUMN sku_induk VARCHAR(255) NULL`);
+    } catch (e) {}
+    try {
+      await conn.query(`ALTER TABLE produk_master ADD INDEX idx_sku_induk (sku_induk)`);
+    } catch (e) {}
+    try {
       await conn.query(`
         UPDATE produk_master 
         SET estimasi_kain = CAST(ROUND(CAST(estimasi_kain AS DECIMAL(10,2))) AS CHAR)

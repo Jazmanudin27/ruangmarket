@@ -182,3 +182,35 @@ export function detectIdKategoriHpp(sku = '', nama = '', existingHppList = []) {
 
   return null;
 }
+
+/**
+ * Deteksi SKU Induk otomatis dengan menghapus akhiran ukuran/varian pakaian.
+ * Contoh:
+ * - PO-BB-TK-LPJ-XL -> PO-BB-TK-LPJ
+ * - PO-BB-TK-LPJ-L  -> PO-BB-TK-LPJ
+ * - SET-BB-BR-ABU-LPK-S-CLN-SMA-ABU-M -> SET-BB-BR-ABU-LPK-CLN-SMA-ABU
+ */
+export function detectSkuInduk(sku = '', existingSkuInduk = null) {
+  if (existingSkuInduk && String(existingSkuInduk).trim() !== '') {
+    return String(existingSkuInduk).trim().slice(0, 255);
+  }
+
+  let s = String(sku || '').trim().toUpperCase();
+  if (!s) return '';
+
+  if (s.startsWith('RSG-')) {
+    s = s.substring(4);
+  }
+
+  const SIZE_PATTERN = '(?:[2-8]XL|X{1,5}L|[2-3]XS|XXS|XS|S|M|L|ALL[\\s_-]?SIZE|FREE[\\s_-]?SIZE|JUMBO|NO\\.?[-_\\s]?(?:[1-9]|[1-4]\\d|50)|(?:[1-9]|[1-4]\\d|50))';
+
+  if (/^SET[-_]/i.test(s)) {
+    const midSizeRe = new RegExp(`[-_](?:(?:SIZE|UK)[-_])?${SIZE_PATTERN}(?=-(?:CLN|ROK|CELANA|JLB|RMP|BAWAHAN)-)`, 'i');
+    s = s.replace(midSizeRe, '');
+  }
+
+  const endSizeRe = new RegExp(`[-_\\s]+(?:(?:SIZE|UK)[-_\\s]+)?${SIZE_PATTERN}$`, 'i');
+  const stripped = s.replace(endSizeRe, '').replace(/[-_]+$/, '').trim();
+
+  return (stripped.length >= 2 ? stripped : s).slice(0, 255);
+}

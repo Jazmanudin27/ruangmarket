@@ -25,6 +25,7 @@ import {
   DollarSign,
   ShieldAlert,
   ChevronDown,
+  ChevronRight,
   Check,
   CheckSquare,
   Loader2,
@@ -43,7 +44,7 @@ import { showConfirm, toastSuccess, toastError } from '../../utils/alert.util';
 import { INITIAL_PRODUK_DATA } from '../../data/initialProduk';
 import { INITIAL_KATEGORI_DATA } from '../../data/initialKategori';
 import { getActiveCompany, getActiveCompanyCode } from '../../utils/tenant.util';
-import { detectStatusOrder, detectBundleSet } from '../../utils/orderStatus.util';
+import { detectStatusOrder, detectBundleSet, detectSkuInduk } from '../../utils/orderStatus.util';
 import ModalDetailHPP from '../../components/ModalDetailHPP';
 
 const STORAGE_KEY = 'ruangmarket_produk_gamis_v4';
@@ -339,9 +340,15 @@ export default function ProdukView() {
   const [filterStatusOrder, setFilterStatusOrder] = useState('Semua');
   const [filterStatus, setFilterStatus] = useState('Semua');
   const [filterSkuKain, setFilterSkuKain] = useState('Semua');
+  const [filterSkuInduk, setFilterSkuInduk] = useState('Semua');
   const [filterToko, setFilterToko] = useState('Semua');
   const [tokoOptions, setTokoOptions] = useState([]);
   const [kainOptions, setKainOptions] = useState([]);
+  const [skuIndukOptions, setSkuIndukOptions] = useState([]);
+  const [isDetectingSkuInduk, setIsDetectingSkuInduk] = useState(false);
+  const [viewMode, setViewMode] = useState('grouped'); // 'grouped' (Per SKU Induk) | 'flat' (Semua Varian)
+  const [groupedList, setGroupedList] = useState([]);
+  const [expandedGroups, setExpandedGroups] = useState({});
   const [currentPage, setCurrentPage] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(50);
   const [totalCount, setTotalCount] = useState(0);
@@ -898,8 +905,66 @@ export default function ProdukView() {
     menipis: 0,
     habis: 0,
     po: 0,
-    ready: 0
+    ready: 0,
+    induk: 0
   });
+
+  const mapMasterItem = useCallback((p, allRaw = []) => {
+    const detectedBundle = detectBundleSet(p.nama_produk, p.kode_sku);
+    const tipeSet = p.tipe_set || (detectedBundle.isBundle ? 'Satu Setel' : 'Single');
+    let bundleItems = [];
+    try {
+      bundleItems = Array.isArray(p.bundle_items) ? p.bundle_items : (typeof p.bundle_items === 'string' && p.bundle_items ? JSON.parse(p.bundle_items) : []);
+    } catch (e) {
+      bundleItems = [];
+    }
+
+    const baseItem = {
+      id: p.id,
+      company_code: p.kode_perusahaan || 'RSG',
+      nama_produk: p.nama_produk,
+      sku: p.kode_sku,
+      sku_induk: p.sku_induk || '',
+      size_label: p.size_label || '',
+      kategori: p.kategori || 'Gamis Casual',
+      tipe_set: tipeSet,
+      bundle_items: bundleItems,
+      status_order: p.status_order || detectStatusOrder(p.nama_produk, p.kode_sku),
+      varian: p.varian || 'Standar',
+      stok: Number(p.stok_fisik || 0),
+      min_stok: 5,
+      satuan: p.satuan || 'PCS',
+      harga_beli: Number(p.harga_modal || 0),
+      harga_jual: Number(p.harga_jual || 0),
+      sku_kain: p.sku_kain || '',
+      nama_kain: p.nama_kain || '',
+      jenis_kain: p.jenis_kain || '',
+      warna_kain: p.warna_kain || '',
+      estimasi_kain: (() => {
+        const raw = p.estimasi_kain ?? p.panjang_kain_cm;
+        const num = parseFloat(String(raw ?? '').replace(/[^0-9.]/g, ''));
+        return !isNaN(num) ? Math.round(num) : 200;
+      })(),
+      harga_kain_cm: Number(p.harga_kain_cm || 150),
+      id_kategori_hpp: p.id_kategori_hpp || '',
+      nama_kategori_hpp: p.nama_kategori_hpp || '',
+      hpp_kategori: Number(p.hpp_kategori || 0),
+      toko_terhubung: Array.isArray(p.toko_terhubung) ? p.toko_terhubung : []
+    };
+
+    if ((baseItem.tipe_set === 'Satu Setel' || baseItem.tipe_set === 'Bundle') || (baseItem.sku && baseItem.sku.startsWith('SET-'))) {
+      const needsParse = !baseItem.bundle_items || baseItem.bundle_items.length === 0 || baseItem.bundle_items.some(bi => !bi.produk_id);
+      if (needsParse) {
+        const parsed = parseBundleComponents(baseItem.sku, baseItem.nama_produk, allRaw, baseItem.harga_beli, baseItem.estimasi_kain, baseItem.harga_kain_cm);
+        const merged = parsed.map((pi, idx) => {
+          const existing = baseItem.bundle_items?.[idx];
+          return existing ? { ...existing, produk_id: existing.produk_id || pi.produk_id, sku: existing.sku || pi.sku } : pi;
+        });
+        return { ...baseItem, bundle_items: merged };
+      }
+    }
+    return baseItem;
+  }, []);
 
   // Fetch data produk langsung dari MySQL per halaman (Server-side Pagination)
   const loadMasterProduk = async (page = currentPage, limit = entriesPerPage) => {
@@ -909,12 +974,14 @@ export default function ProdukView() {
       if (activeCompany?.code) params.set('kode_perusahaan', activeCompany.code);
       params.set('page', page);
       params.set('limit', limit);
+      if (viewMode === 'grouped') params.set('group_by', 'sku_induk');
       if (search.trim()) params.set('search', search.trim());
       if (filterKategori !== 'Semua') params.set('kategori', filterKategori);
       if (filterTipeSet !== 'Semua') params.set('tipe_set', filterTipeSet);
       if (filterStatusOrder !== 'Semua') params.set('status_order', filterStatusOrder);
       if (filterStatus !== 'Semua') params.set('status', filterStatus);
       if (filterSkuKain !== 'Semua') params.set('sku_kain', filterSkuKain);
+      if (filterSkuInduk !== 'Semua') params.set('sku_induk', filterSkuInduk);
       if (filterToko !== 'Semua') params.set('toko', filterToko);
       if (activeFilterTab && activeFilterTab !== 'semua') params.set('tab', activeFilterTab);
 
@@ -925,62 +992,31 @@ export default function ProdukView() {
         const pagination = json.pagination || { total: rawData.length, totalPages: Math.ceil(rawData.length / limit) || 1 };
 
         if (json.counts) {
-          setServerCounts(json.counts);
+          setServerCounts(prev => ({ ...prev, ...json.counts }));
         }
 
-        const rawMapped = rawData.map(p => {
-          const detectedBundle = detectBundleSet(p.nama_produk, p.kode_sku);
-          const tipeSet = p.tipe_set || (detectedBundle.isBundle ? 'Satu Setel' : 'Single');
-          let bundleItems = Array.isArray(p.bundle_items) ? p.bundle_items : (typeof p.bundle_items === 'string' && p.bundle_items ? JSON.parse(p.bundle_items) : []);
-
-          return {
-            id: p.id,
-            company_code: p.kode_perusahaan || 'RSG',
-            nama_produk: p.nama_produk,
-            sku: p.kode_sku,
-            kategori: p.kategori || 'Gamis Casual',
-            tipe_set: tipeSet,
-            bundle_items: bundleItems,
-            status_order: p.status_order || detectStatusOrder(p.nama_produk, p.kode_sku),
-            varian: p.varian || 'Standar',
-            stok: Number(p.stok_fisik || 0),
-            min_stok: 5,
-            satuan: p.satuan || 'PCS',
-            harga_beli: Number(p.harga_modal || 0),
-            harga_jual: Number(p.harga_jual || 0),
-            sku_kain: p.sku_kain || '',
-            nama_kain: p.nama_kain || '',
-            jenis_kain: p.jenis_kain || '',
-            warna_kain: p.warna_kain || '',
-            estimasi_kain: (() => {
-              const raw = p.estimasi_kain ?? p.panjang_kain_cm;
-              const num = parseFloat(String(raw ?? '').replace(/[^0-9.]/g, ''));
-              return !isNaN(num) ? Math.round(num) : 200;
-            })(),
-            harga_kain_cm: Number(p.harga_kain_cm || 150),
-            id_kategori_hpp: p.id_kategori_hpp || '',
-            nama_kategori_hpp: p.nama_kategori_hpp || '',
-            hpp_kategori: Number(p.hpp_kategori || 0),
-            toko_terhubung: Array.isArray(p.toko_terhubung) ? p.toko_terhubung : []
-          };
-        });
-
-        // Lengkapi bundle_items dengan auto match ke master produk jika belum memiliki produk_id
-        const mapped = rawMapped.map(item => {
-          if ((item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') || (item.sku && item.sku.startsWith('SET-'))) {
-            const needsParse = !item.bundle_items || item.bundle_items.length === 0 || item.bundle_items.some(bi => !bi.produk_id);
-            if (needsParse) {
-              const parsed = parseBundleComponents(item.sku, item.nama_produk, rawMapped, item.harga_beli, item.estimasi_kain, item.harga_kain_cm);
-              const merged = parsed.map((pi, idx) => {
-                const existing = item.bundle_items?.[idx];
-                return existing ? { ...existing, produk_id: existing.produk_id || pi.produk_id, sku: existing.sku || pi.sku } : pi;
-              });
-              return { ...item, bundle_items: merged };
-            }
+        if (json.grouped) {
+          const allFlatChildren = rawData.flatMap(g => Array.isArray(g.variants) ? g.variants : []);
+          const mappedGroups = rawData.map(g => {
+            const mappedVariants = (Array.isArray(g.variants) ? g.variants : []).map(v => mapMasterItem(v, allFlatChildren));
+            return {
+              ...g,
+              variants: mappedVariants
+            };
+          });
+          setGroupedList(mappedGroups);
+          setProdukList(mappedGroups.flatMap(g => g.variants));
+          if (mappedGroups.length === 1 && mappedGroups[0].sku_induk) {
+            setExpandedGroups(prev => ({ ...prev, [mappedGroups[0].sku_induk]: true }));
           }
-          return item;
-        });
+          setTotalCount(pagination.total);
+          setTotalPages(pagination.totalPages);
+          setIsLoading(false);
+          return;
+        }
 
+        const mapped = rawData.map(p => mapMasterItem(p, rawData));
+        setGroupedList([]);
         setProdukList(mapped);
         setTotalCount(pagination.total);
         setTotalPages(pagination.totalPages);
@@ -995,12 +1031,13 @@ export default function ProdukView() {
 
   useEffect(() => {
     loadMasterProduk(currentPage, entriesPerPage);
-  }, [currentPage, entriesPerPage, search, filterKategori, filterTipeSet, filterStatusOrder, filterStatus, filterSkuKain, filterToko, activeFilterTab, activeCompany?.code]);
+  }, [currentPage, entriesPerPage, viewMode, search, filterKategori, filterTipeSet, filterStatusOrder, filterStatus, filterSkuKain, filterSkuInduk, filterToko, activeFilterTab, activeCompany?.code]);
 
   // Form State
   const initialForm = {
     nama_produk: '',
     sku: '',
+    sku_induk: '',
     barcode: '',
     kategori: 'Gamis Syari',
     tipe_set: 'Single',
@@ -1076,11 +1113,28 @@ export default function ProdukView() {
     } catch (e) {}
   }, []);
 
+  const fetchSkuIndukList = useCallback(async () => {
+    try {
+      const qs = activeCompany?.code ? `?kode_perusahaan=${encodeURIComponent(activeCompany.code)}` : '';
+      const res = await fetch(`/api/marketplace/master/sku-induk-list${qs}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.data)) {
+          setSkuIndukOptions(json.data);
+        }
+      }
+    } catch (e) {}
+  }, [activeCompany?.code]);
+
   useEffect(() => {
     fetchHppList();
     fetchKainList();
     fetchStoresList();
   }, [fetchHppList, fetchKainList, fetchStoresList]);
+
+  useEffect(() => {
+    fetchSkuIndukList();
+  }, [fetchSkuIndukList]);
 
   // Dynamic Kategori List from Storage
   const [kategoriOptions, setKategoriOptions] = useState(() => {
@@ -1164,10 +1218,45 @@ export default function ProdukView() {
     setFilterTipeSet('Semua');
     setFilterStatusOrder('Semua');
     setFilterStatus('Semua');
+    setFilterSkuKain('Semua');
+    setFilterSkuInduk('Semua');
+    setFilterToko('Semua');
     setCurrentPage(1);
     setSelectedIds([]);
     loadMasterProduk();
+    fetchSkuIndukList();
     toastSuccess('Data produk berhasil diperbarui dari database');
+  };
+
+  const handleAutoDetectSkuInduk = async () => {
+    if (isDetectingSkuInduk) return;
+    const confirmed = await showConfirm(
+      'Deteksi Otomatis SKU Induk?',
+      'Sistem akan mendeteksi SKU Induk dari seluruh kode SKU produk di Master Produk (contoh: PO-BB-TK-LPJ-XL & PO-BB-TK-LPJ-L -> PO-BB-TK-LPJ) dan menyimpannya ke database MySQL.',
+      'Ya, Deteksi Sekarang',
+      'Batal'
+    );
+    if (!confirmed) return;
+
+    setIsDetectingSkuInduk(true);
+    try {
+      const res = await fetch('/api/marketplace/master/detect-sku-induk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: false })
+      });
+      const json = await res.json();
+      if (!res.ok || json.status !== 'success') {
+        throw new Error(json.message || 'Gagal mendeteksi SKU Induk');
+      }
+      toastSuccess(json.message || 'Deteksi SKU Induk selesai!');
+      await fetchSkuIndukList();
+      loadMasterProduk(1, entriesPerPage);
+    } catch (err) {
+      toastError(`Gagal deteksi SKU Induk: ${err.message}`);
+    } finally {
+      setIsDetectingSkuInduk(false);
+    }
   };
 
   // Toggle item selection
@@ -1178,12 +1267,45 @@ export default function ProdukView() {
   };
 
   const toggleSelectAllPage = () => {
-    const pageItemIds = paginatedList.map(i => i.id);
-    const allSelected = pageItemIds.every(id => selectedIds.includes(id));
+    const pageItemIds = viewMode === 'grouped'
+      ? groupedList.flatMap(g => (g.variants || []).map(v => v.id))
+      : paginatedList.map(i => i.id);
+    const allSelected = pageItemIds.length > 0 && pageItemIds.every(id => selectedIds.includes(id));
     if (allSelected) {
       setSelectedIds(prev => prev.filter(id => !pageItemIds.includes(id)));
     } else {
       setSelectedIds(prev => Array.from(new Set([...prev, ...pageItemIds])));
+    }
+  };
+
+  const toggleSelectGroup = (group) => {
+    const groupIds = (group?.variants || []).map(v => v.id);
+    if (groupIds.length === 0) return;
+    const allSelected = groupIds.every(id => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds(prev => prev.filter(id => !groupIds.includes(id)));
+    } else {
+      setSelectedIds(prev => Array.from(new Set([...prev, ...groupIds])));
+    }
+  };
+
+  const toggleExpandGroup = (skuInduk) => {
+    setExpandedGroups(prev => ({
+      ...prev,
+      [skuInduk]: !prev[skuInduk]
+    }));
+  };
+
+  const allGroupsExpanded = groupedList.length > 0 && groupedList.every(g => Boolean(expandedGroups[g.sku_induk]));
+  const toggleExpandAll = () => {
+    if (allGroupsExpanded) {
+      setExpandedGroups({});
+    } else {
+      const next = {};
+      groupedList.forEach(g => {
+        next[g.sku_induk] = true;
+      });
+      setExpandedGroups(next);
     }
   };
 
@@ -1215,6 +1337,9 @@ export default function ProdukView() {
       }
 
       setProdukList(prev => prev.map(p => selectedIds.includes(p.id) ? { ...p, status_order: targetStatus } : p));
+      if (viewMode === 'grouped') {
+        await loadMasterProduk(currentPage, entriesPerPage);
+      }
       toastSuccess(`Berhasil mengubah ${selectedIds.length} produk menjadi "${targetStatus}"!`);
       setSelectedIds([]);
     } catch (err) {
@@ -1353,9 +1478,11 @@ export default function ProdukView() {
   const handleOpenAdd = () => {
     setEditingId(null);
     const nextId = produkList.length > 0 ? Math.max(...produkList.map(p => p.id)) + 1 : 1;
+    const defaultSku = `PRD-260${String(nextId).padStart(4, '0')}`;
     setFormData({
       ...initialForm,
-      sku: `PRD-260${String(nextId).padStart(4, '0')}`
+      sku: defaultSku,
+      sku_induk: ''
     });
     setIsFormModalOpen(true);
   };
@@ -1376,6 +1503,7 @@ export default function ProdukView() {
 
     setFormData({
       ...item,
+      sku_induk: item.sku_induk || detectSkuInduk(item.sku),
       id_kategori_hpp: item.id_kategori_hpp || '',
       sku_kain: item.sku_kain || '',
       nama_kain: item.nama_kain || '',
@@ -1592,6 +1720,10 @@ export default function ProdukView() {
         await fetch(`/api/marketplace/master/${item.id}`, { method: 'DELETE' });
       } catch (e) {}
       setProdukList(prev => prev.filter(p => p.id !== item.id));
+      if (viewMode === 'grouped') {
+        await loadMasterProduk(currentPage, entriesPerPage);
+        fetchSkuIndukList();
+      }
       toastSuccess('Produk berhasil dihapus');
     }
   };
@@ -1602,6 +1734,8 @@ export default function ProdukView() {
       toastError('Nama produk wajib diisi!');
       return;
     }
+
+    const resolvedSkuInduk = (formData.sku_induk || '').trim() || detectSkuInduk(formData.sku);
 
     if (editingId) {
       try {
@@ -1618,6 +1752,7 @@ export default function ProdukView() {
             status: formData.status || 'Aktif',
             status_order: formData.status_order || 'Ready Stok',
             kode_sku: formData.sku,
+            sku_induk: resolvedSkuInduk,
             tipe_set: formData.tipe_set || 'Single',
             bundle_items: formData.bundle_items || [],
             estimasi_kain: Math.round(Number(formData.estimasi_kain) || 200),
@@ -1630,6 +1765,7 @@ export default function ProdukView() {
       const selectedKain = kainOptions.find(k => k.value === formData.sku_kain);
       const updatedList = produkList.map(p => p.id === editingId ? { 
         ...formData, 
+        sku_induk: resolvedSkuInduk,
         id: editingId,
         nama_kain: selectedKain ? selectedKain.nama_kain : p.nama_kain,
         harga_kain_cm: selectedKain ? (selectedKain.harga_kain_cm || 0) : p.harga_kain_cm,
@@ -1638,6 +1774,10 @@ export default function ProdukView() {
       } : p);
       setProdukList(updatedList);
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList)); } catch (e) {}
+      fetchSkuIndukList();
+      if (viewMode === 'grouped') {
+        loadMasterProduk(currentPage, entriesPerPage);
+      }
       toastSuccess('Data produk berhasil diperbarui');
     } else {
       const newId = produkList.length > 0 ? Math.max(...produkList.map(p => p.id)) + 1 : 1;
@@ -1645,6 +1785,7 @@ export default function ProdukView() {
       const selectedKain = kainOptions.find(k => k.value === formData.sku_kain);
       const newProduk = {
         ...formData,
+        sku_induk: resolvedSkuInduk,
         id: newId,
         company_code: activeCompany.code || 'RSG',
         status_order: formData.status_order || detectStatusOrder(formData.nama_produk, formData.sku),
@@ -1661,6 +1802,7 @@ export default function ProdukView() {
           body: JSON.stringify({
             kode_perusahaan: newProduk.company_code,
             kode_sku: newProduk.sku,
+            sku_induk: resolvedSkuInduk,
             nama_produk: newProduk.nama_produk,
             kategori: newProduk.kategori,
             satuan: newProduk.satuan,
@@ -1681,6 +1823,10 @@ export default function ProdukView() {
       const updatedList = [newProduk, ...produkList];
       setProdukList(updatedList);
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList)); } catch (e) {}
+      fetchSkuIndukList();
+      if (viewMode === 'grouped') {
+        loadMasterProduk(currentPage, entriesPerPage);
+      }
       toastSuccess('Produk baru berhasil ditambahkan');
     }
     setIsFormModalOpen(false);
@@ -1688,6 +1834,469 @@ export default function ProdukView() {
 
   const formatRupiah = (val) => {
     return 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+  };
+
+  const renderProductRow = (item, { isChild = false, rowNumber = 1, sizeLabel = '' } = {}) => {
+    const isSelected = selectedIds.includes(item.id);
+    const savedInduk = (item.sku_induk || '').trim();
+    const displayInduk = savedInduk || detectSkuInduk(item.sku);
+    const isSavedInduk = Boolean(savedInduk);
+
+    return (
+      <tr
+        key={isChild ? `child-${item.id}` : item.id}
+        style={{
+          backgroundColor: isSelected ? '#eff6ff' : (isChild ? '#f8fafc' : 'transparent'),
+          transition: 'background-color 0.15s ease',
+          cursor: 'default'
+        }}
+        onMouseEnter={(e) => {
+          if (!isSelected) e.currentTarget.style.backgroundColor = isChild ? '#eef2ff' : '#f1f5f9';
+        }}
+        onMouseLeave={(e) => {
+          if (!isSelected) e.currentTarget.style.backgroundColor = isChild ? '#f8fafc' : 'transparent';
+        }}
+      >
+        {/* CHECKBOX */}
+        <td style={{
+          padding: '5px 8px',
+          textAlign: 'center',
+          border: '1px solid #cbd5e1',
+          borderLeft: isChild ? '3px solid #6366f1' : '1px solid #cbd5e1'
+        }}>
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => toggleSelectOne(item.id)}
+            style={{ cursor: 'pointer' }}
+          />
+        </td>
+
+        {/* NO / UKURAN VARIAN */}
+        <td style={{ padding: '5px 8px', textAlign: 'center', color: '#64748b', fontWeight: '700', border: '1px solid #cbd5e1' }}>
+          {isChild ? (
+            <span style={{
+              display: 'inline-block',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              fontSize: '10px',
+              fontWeight: '800',
+              fontFamily: 'monospace',
+              backgroundColor: sizeLabel ? '#e0e7ff' : '#f1f5f9',
+              color: sizeLabel ? '#3730a3' : '#64748b',
+              border: sizeLabel ? '1px solid #c7d2fe' : '1px solid #cbd5e1'
+            }}>
+              {sizeLabel || '↳'}
+            </span>
+          ) : rowNumber}
+        </td>
+
+        {/* NAMA PRODUK & SKU */}
+        <td style={{ padding: isChild ? '5px 8px 5px 20px' : '5px 8px', border: '1px solid #cbd5e1' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {item.foto_produk ? (
+              <img
+                src={item.foto_produk}
+                alt={item.nama_produk}
+                style={{
+                  width: isChild ? '30px' : '36px',
+                  height: isChild ? '30px' : '36px',
+                  objectFit: 'cover',
+                  borderRadius: '5px',
+                  border: '1px solid #cbd5e1',
+                  flexShrink: 0
+                }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+              />
+            ) : null}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontWeight: '700', color: '#0f172a', fontSize: isChild ? '11.5px' : '12px', lineHeight: 1.2 }}>
+                {item.nama_produk}
+              </div>
+              <div style={{ fontSize: '11px', color: '#0284c7', fontWeight: '700', fontFamily: 'monospace', marginTop: '1px' }}>
+                {item.sku}
+              </div>
+              {!isChild && displayInduk && (
+                <div style={{ marginTop: '2px' }}>
+                  <span
+                    onClick={(e) => {
+                      if (!isSavedInduk) return;
+                      e.stopPropagation();
+                      setFilterSkuInduk(savedInduk);
+                      setCurrentPage(1);
+                    }}
+                    title={isSavedInduk ? 'Klik untuk filter semua varian dari SKU Induk ini' : 'Preview deteksi otomatis (klik Deteksi SKU Induk untuk simpan)'}
+                    style={{
+                      display: 'inline-block',
+                      padding: '1px 5px',
+                      borderRadius: '4px',
+                      fontSize: '10px',
+                      fontWeight: '700',
+                      fontFamily: 'monospace',
+                      backgroundColor: isSavedInduk ? '#eef2ff' : '#f8fafc',
+                      color: isSavedInduk ? '#4338ca' : '#64748b',
+                      border: isSavedInduk ? '1px solid #c7d2fe' : '1px dashed #cbd5e1',
+                      cursor: isSavedInduk ? 'pointer' : 'default'
+                    }}
+                  >
+                    Induk: {displayInduk}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </td>
+
+        {/* KATEGORI & VARIAN (DISATUKAN) */}
+        <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginBottom: '2px' }}>
+            <span style={{
+              display: 'inline-block',
+              padding: '1px 6px',
+              borderRadius: '4px',
+              fontSize: '10px',
+              fontWeight: '700',
+              backgroundColor: item.kategori === 'Gamis Syari' ? '#ecfdf5' : item.kategori === 'Gamis Casual' ? '#eff6ff' : item.kategori === 'Gamis Pesta' ? '#faf5ff' : '#f8fafc',
+              color: item.kategori === 'Gamis Syari' ? '#047857' : item.kategori === 'Gamis Casual' ? '#1d4ed8' : item.kategori === 'Gamis Pesta' ? '#7e22ce' : '#334155',
+              border: item.kategori === 'Gamis Syari' ? '1px solid #a7f3d0' : item.kategori === 'Gamis Casual' ? '1px solid #bfdbfe' : item.kategori === 'Gamis Pesta' ? '1px solid #e9d5ff' : '1px solid #cbd5e1'
+            }}>
+              {item.kategori}
+            </span>
+
+            <span style={{
+              display: 'inline-block',
+              padding: '1px 6px',
+              borderRadius: '4px',
+              fontSize: '10px',
+              fontWeight: '700',
+              backgroundColor: (item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') ? '#f5f3ff' : '#f1f5f9',
+              color: (item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') ? '#6d28d9' : '#475569',
+              border: (item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') ? '1px solid #ddd6fe' : '1px solid #cbd5e1'
+            }}>
+              {(item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle')
+                ? `Bundle Set (${Array.isArray(item.bundle_items) ? item.bundle_items.length : 2} Komp)`
+                : (item.tipe_set || 'Single')}
+            </span>
+
+            <span
+              onClick={async (e) => {
+                e.stopPropagation();
+                const nextStatus = item.status_order === 'PO' ? 'Ready Stok' : 'PO';
+                try {
+                  await fetch(`/api/marketplace/master/${item.id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status_order: nextStatus })
+                  });
+                  setProdukList(prev => prev.map(p => p.id === item.id ? { ...p, status_order: nextStatus } : p));
+                  if (viewMode === 'grouped') {
+                    setGroupedList(prev => prev.map(g => ({
+                      ...g,
+                      variants: (g.variants || []).map(v => v.id === item.id ? { ...v, status_order: nextStatus } : v)
+                    })));
+                  }
+                  toastSuccess(`Status "${item.nama_produk}" diubah ke ${nextStatus}`);
+                } catch (err) {}
+              }}
+              title="Klik untuk ubah cepat PO / Ready Stok"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
+                padding: '1px 6px',
+                borderRadius: '4px',
+                fontSize: '10px',
+                fontWeight: '700',
+                backgroundColor: item.status_order === 'PO' ? '#fff7ed' : '#f0fdf4',
+                color: item.status_order === 'PO' ? '#c2410c' : '#15803d',
+                border: item.status_order === 'PO' ? '1px solid #fed7aa' : '1px solid #bbf7d0',
+                cursor: 'pointer'
+              }}
+            >
+              {item.status_order === 'PO' ? 'PO' : 'Ready Stok'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <Tag size={11} color="#0284c7" style={{ flexShrink: 0 }} />
+            <span style={{ fontWeight: '700', color: '#0f172a', fontSize: '11px', lineHeight: 1.2 }}>
+              {item.varian || 'Reguler'}
+            </span>
+          </div>
+
+          {item.id_kategori_hpp ? (
+            <div style={{ marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
+                padding: '1px 5px',
+                borderRadius: '3px',
+                fontSize: '9.5px',
+                fontWeight: '700',
+                backgroundColor: '#ecfdf5',
+                color: '#047857',
+                border: '1px solid #a7f3d0',
+                whiteSpace: 'nowrap'
+              }} title={`Terhubung ke HPP: ${item.nama_kategori_hpp || item.id_kategori_hpp} (Rp ${Number(item.hpp_kategori || 0).toLocaleString('id-ID')})`}>
+                <span>HPP: {item.nama_kategori_hpp || item.id_kategori_hpp}</span>
+              </span>
+            </div>
+          ) : null}
+        </td>
+
+        {/* ESTIMASI KAIN (CM & HARGA) */}
+        <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', verticalAlign: 'middle' }}>
+          <div style={{
+            padding: '5px 8px',
+            borderRadius: '6px',
+            background: 'linear-gradient(135deg, #f0fdf4 0%, #f0f9ff 100%)',
+            border: '1px solid #bae6fd',
+            boxShadow: '0 1px 2px rgba(2, 132, 199, 0.05)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '3px',
+            minWidth: '200px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Layers size={11} color="#0284c7" />
+                <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '11px', lineHeight: 1.2 }}>
+                  {item.nama_kain || item.sku_kain || '-'}
+                </span>
+              </div>
+              <span style={{
+                padding: '1px 5px',
+                borderRadius: '4px',
+                backgroundColor: '#ffffff',
+                color: '#0284c7',
+                fontSize: '9.5px',
+                fontWeight: '800',
+                border: '1px solid #bfdbfe',
+                whiteSpace: 'nowrap'
+              }}>
+                {Math.round(Number(item.estimasi_kain) || 0)} CM
+              </span>
+            </div>
+
+            {item.sku_kain ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  padding: '1px 5px',
+                  borderRadius: '3px',
+                  fontSize: '9.5px',
+                  fontWeight: '800',
+                  backgroundColor: '#fef3c7',
+                  color: '#92400e',
+                  border: '1px solid #fde68a'
+                }} title={`Master Kain: ${item.nama_kain || item.sku_kain}`}>
+                  <span>SKU Kain: {item.sku_kain}</span>
+                </span>
+              </div>
+            ) : null}
+
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '4px',
+              backgroundColor: '#ffffff',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              border: '1px solid #e2e8f0',
+              fontSize: '9.5px'
+            }}>
+              <span style={{ color: '#64748b' }}>
+                @Rp {Number(item.harga_kain_cm || 0).toLocaleString('id-ID')}/CM
+              </span>
+              <span style={{
+                fontWeight: '800',
+                color: '#059669',
+                whiteSpace: 'nowrap'
+              }}>
+                Rp {Math.round((Number(item.estimasi_kain) || 0) * (Number(item.harga_kain_cm) || 0)).toLocaleString('id-ID')}/pcs
+              </span>
+            </div>
+          </div>
+        </td>
+
+        {/* JUMLAH STOK TERSEDIA */}
+        <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+          <span style={{
+            display: 'inline-block',
+            padding: '2px 10px',
+            borderRadius: '4px',
+            fontSize: '11px',
+            fontWeight: '800',
+            backgroundColor: item.stok > item.min_stok ? '#ecfdf5' : item.stok > 0 ? '#fffbeb' : '#fef2f2',
+            color: item.stok > item.min_stok ? '#059669' : item.stok > 0 ? '#d97706' : '#dc2626',
+            border: item.stok > item.min_stok ? '1px solid #a7f3d0' : item.stok > 0 ? '1px solid #fde68a' : '1px solid #fecaca',
+            whiteSpace: 'nowrap'
+          }}>
+            {item.stok} {item.satuan}
+          </span>
+        </td>
+
+        {/* HARGA HPP */}
+        <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#475569', fontSize: '12px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', justifyContent: 'flex-end' }}>
+            <span>{formatRupiah(item.harga_beli)}</span>
+            <button
+              type="button"
+              onClick={() =>
+                setHppModalData({
+                  produkId: item.id,
+                  sku: item.sku,
+                  namaProduk: item.nama_produk,
+                  currentHpp: item.harga_beli,
+                  currentPanjangKain: item.estimasi_kain,
+                  currentKainNama: item.nama_kain,
+                  currentHargaKainCm: item.harga_kain_cm,
+                })
+              }
+              title="Lihat / Edit Rincian HPP (Kain & Jasa) & Update ke Master"
+              style={{
+                width: '18px',
+                height: '18px',
+                borderRadius: '3px',
+                border: '1px solid #bae6fd',
+                backgroundColor: '#f0f9ff',
+                color: '#0284c7',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                padding: 0,
+              }}
+            >
+              <Calculator size={10} />
+            </button>
+          </div>
+        </td>
+
+        {/* HARGA JUAL */}
+        <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '800', color: '#059669', fontSize: '12px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
+          {formatRupiah(item.harga_jual)}
+        </td>
+
+        {/* TOKO MARKETPLACE */}
+        <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+          {item.toko_terhubung && item.toko_terhubung.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => handleOpenIntegrasi(item)}
+              title="Klik untuk melihat Detail Integrasi Toko Marketplace"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 8px',
+                borderRadius: '5px',
+                border: 'none',
+                backgroundColor: '#059669',
+                color: '#ffffff',
+                fontSize: '11px',
+                fontWeight: '800',
+                cursor: 'pointer',
+                boxShadow: '0 1px 2px rgba(5, 150, 105, 0.3)',
+                transition: 'all 0.15s ease'
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#047857'}
+              onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#059669'}
+            >
+              <Store size={12} />
+              <span>{item.toko_terhubung.length} Toko</span>
+            </button>
+          ) : (
+            <span style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              fontSize: '10px',
+              fontWeight: '700',
+              backgroundColor: '#f8fafc',
+              color: '#94a3b8',
+              border: '1px dashed #cbd5e1'
+            }}>
+              Belum Terhubung
+            </span>
+          )}
+        </td>
+
+        {/* ACTION BUTTONS */}
+        <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <button
+              onClick={() => handleOpenDetail(item)}
+              title="Lihat Detail Produk"
+              style={{
+                width: '26px',
+                height: '26px',
+                borderRadius: '4px',
+                border: 'none',
+                backgroundColor: '#06b6d4',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                transition: 'opacity 0.15s ease'
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.opacity = '0.85'}
+              onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
+            >
+              <Eye size={13} />
+            </button>
+            <button
+              onClick={() => handleOpenEdit(item)}
+              title="Edit Data Produk"
+              style={{
+                width: '26px',
+                height: '26px',
+                borderRadius: '4px',
+                border: 'none',
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                transition: 'opacity 0.15s ease'
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.opacity = '0.85'}
+              onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
+            >
+              <Edit3 size={13} />
+            </button>
+            <button
+              onClick={() => handleDelete(item)}
+              title="Hapus Produk"
+              style={{
+                width: '26px',
+                height: '26px',
+                borderRadius: '4px',
+                border: 'none',
+                backgroundColor: '#ef4444',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                transition: 'opacity 0.15s ease'
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.opacity = '0.85'}
+              onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
   };
 
   return (
@@ -1745,8 +2354,37 @@ export default function ProdukView() {
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          
-
+          {/* Tombol Deteksi SKU Induk Massal */}
+          <button
+            type="button"
+            disabled={isDetectingSkuInduk}
+            onClick={handleAutoDetectSkuInduk}
+            title="Deteksi otomatis SKU Induk (contoh: PO-BB-TK-LPJ-XL & PO-BB-TK-LPJ-L -> PO-BB-TK-LPJ)"
+            style={{
+              height: '30px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              padding: '0 13px',
+              borderRadius: '6px',
+              border: 'none',
+              backgroundColor: isDetectingSkuInduk ? '#6366f1' : '#4f46e5',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: '700',
+              lineHeight: 1,
+              cursor: isDetectingSkuInduk ? 'wait' : 'pointer',
+              opacity: isDetectingSkuInduk ? 0.85 : 1,
+              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.15)',
+              transition: 'all 0.15s ease'
+            }}
+            onMouseEnter={(e) => { if (!isDetectingSkuInduk) e.currentTarget.style.backgroundColor = '#4338ca'; }}
+            onMouseLeave={(e) => { if (!isDetectingSkuInduk) e.currentTarget.style.backgroundColor = '#4f46e5'; }}
+          >
+            {isDetectingSkuInduk ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+            <span>{isDetectingSkuInduk ? 'Mendeteksi...' : 'Deteksi SKU Induk'}</span>
+          </button>
 
           {/* Tombol Import Excel & Smart Update */}
           <button
@@ -1968,6 +2606,93 @@ export default function ProdukView() {
           <span>Ready Stok ({totalReady})</span>
         </button>
 
+        {/* Segmented Toggle Tampilan: Per SKU Induk vs Semua Varian */}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          {viewMode === 'grouped' && groupedList.length > 0 && (
+            <button
+              type="button"
+              onClick={toggleExpandAll}
+              style={{
+                height: '28px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '0 10px',
+                borderRadius: '6px',
+                border: '1px solid #c7d2fe',
+                backgroundColor: '#eef2ff',
+                color: '#4338ca',
+                fontSize: '11.5px',
+                fontWeight: '700',
+                cursor: 'pointer'
+              }}
+            >
+              {allGroupsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              <span>{allGroupsExpanded ? 'Tutup Semua' : 'Buka Semua'}</span>
+            </button>
+          )}
+          <div style={{
+            display: 'inline-flex',
+            backgroundColor: '#f1f5f9',
+            borderRadius: '6px',
+            padding: '2px',
+            border: '1px solid #cbd5e1'
+          }}>
+            <button
+              type="button"
+              onClick={() => {
+                if (viewMode !== 'grouped') {
+                  setViewMode('grouped');
+                  setCurrentPage(1);
+                }
+              }}
+              style={{
+                height: '24px',
+                padding: '0 10px',
+                borderRadius: '4px',
+                border: 'none',
+                backgroundColor: viewMode === 'grouped' ? '#4f46e5' : 'transparent',
+                color: viewMode === 'grouped' ? '#ffffff' : '#475569',
+                fontSize: '11.5px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <Layers size={12} />
+              <span>Per SKU Induk ({serverCounts.induk || 0})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (viewMode !== 'flat') {
+                  setViewMode('flat');
+                  setCurrentPage(1);
+                }
+              }}
+              style={{
+                height: '24px',
+                padding: '0 10px',
+                borderRadius: '4px',
+                border: 'none',
+                backgroundColor: viewMode === 'flat' ? '#0284c7' : 'transparent',
+                color: viewMode === 'flat' ? '#ffffff' : '#475569',
+                fontSize: '11.5px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <Package size={12} />
+              <span>Semua Varian ({totalProduk})</span>
+            </button>
+          </div>
+        </div>
+
       </div>
 
       {/* FILTER CONTROLS BAR (MEPET 5-6PX) */}
@@ -1994,7 +2719,7 @@ export default function ProdukView() {
               setSearch(e.target.value);
               setCurrentPage(1);
             }}
-            placeholder="Cari nama produk, SKU, varian, tipe set, status order..."
+            placeholder="Cari nama produk, SKU, SKU induk, varian, tipe set, status order..."
             style={{
               width: '100%',
               padding: '6px 10px 6px 32px',
@@ -2131,6 +2856,34 @@ export default function ProdukView() {
           <option value="Semua">Semua Bahan Kain</option>
           {kainOptions.map(k => (
             <option key={k.value} value={k.value}>{k.sku} ({k.nama_kain})</option>
+          ))}
+        </select>
+
+        {/* Filter SKU Induk */}
+        <select
+          value={filterSkuInduk}
+          onChange={(e) => {
+            setFilterSkuInduk(e.target.value);
+            setCurrentPage(1);
+          }}
+          style={{
+            padding: '6px 10px',
+            borderRadius: '6px',
+            border: '1px solid #cbd5e1',
+            fontSize: '12px',
+            color: '#334155',
+            backgroundColor: '#ffffff',
+            cursor: 'pointer',
+            minWidth: '150px',
+            fontWeight: '600'
+          }}
+        >
+          <option value="Semua">Semua SKU Induk</option>
+          <option value="__KOSONG__">Belum Ada SKU Induk</option>
+          {skuIndukOptions.map(opt => (
+            <option key={opt.sku_induk} value={opt.sku_induk}>
+              {opt.sku_induk} ({opt.total_varian} varian)
+            </option>
           ))}
         </select>
 
@@ -2301,13 +3054,21 @@ export default function ProdukView() {
             <thead>
               <tr style={{ backgroundColor: '#f8fafc', color: '#475569', fontSize: '11px', fontWeight: '800', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                 <th style={{ padding: '5px 8px', textAlign: 'center', width: '36px', border: '1px solid #cbd5e1' }}>
-                  <input
-                    type="checkbox"
-                    checked={paginatedList.length > 0 && paginatedList.every(i => selectedIds.includes(i.id))}
-                    onChange={toggleSelectAllPage}
-                    style={{ cursor: 'pointer' }}
-                    title="Pilih Semua di Halaman Ini"
-                  />
+                  {(() => {
+                    const pageIds = viewMode === 'grouped'
+                      ? groupedList.flatMap(g => (g.variants || []).map(v => v.id))
+                      : paginatedList.map(i => i.id);
+                    const allChecked = pageIds.length > 0 && pageIds.every(id => selectedIds.includes(id));
+                    return (
+                      <input
+                        type="checkbox"
+                        checked={allChecked}
+                        onChange={toggleSelectAllPage}
+                        style={{ cursor: 'pointer' }}
+                        title="Pilih Semua di Halaman Ini"
+                      />
+                    );
+                  })()}
                 </th>
                 <th style={{ padding: '5px 8px', textAlign: 'center', width: '45px', border: '1px solid #cbd5e1' }}>NO</th>
                 <th style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>NAMA PRODUK & SKU</th>
@@ -2348,7 +3109,7 @@ export default function ProdukView() {
                     </div>
                   </td>
                 </tr>
-              ) : paginatedList.length === 0 ? (
+              ) : (viewMode === 'grouped' ? groupedList.length === 0 : paginatedList.length === 0) ? (
                 <tr>
                   <td colSpan="10" style={{ padding: '24px 16px', textAlign: 'center', color: '#64748b', border: '1px solid #cbd5e1' }}>
                     <Package size={32} color="#cbd5e1" style={{ marginBottom: '6px' }} />
@@ -2356,422 +3117,353 @@ export default function ProdukView() {
                     <div style={{ fontSize: '11px', marginTop: '2px' }}>Coba ubah kata kunci pencarian atau reset filter.</div>
                   </td>
                 </tr>
-              ) : (
-                paginatedList.map((item, index) => {
-                  const rowNumber = (currentPage - 1) * entriesPerPage + index + 1;
-                  const isSelected = selectedIds.includes(item.id);
+              ) : viewMode === 'grouped' ? (
+                groupedList.map((group, gIdx) => {
+                  const rowNumber = (currentPage - 1) * entriesPerPage + gIdx + 1;
+                  const variants = group.variants || [];
+                  const isExpanded = Boolean(expandedGroups[group.sku_induk]);
+                  const groupIds = variants.map(v => v.id);
+                  const allGroupSelected = groupIds.length > 0 && groupIds.every(id => selectedIds.includes(id));
+                  const someGroupSelected = !allGroupSelected && groupIds.some(id => selectedIds.includes(id));
+
+                  const sizeChips = Array.from(new Set(variants.map(v => v.size_label).filter(Boolean)));
+                  const visibleChips = sizeChips.slice(0, 6);
+                  const remainingChips = sizeChips.length - visibleChips.length;
+
+                  const hppMin = Number(group.min_harga_modal || 0);
+                  const hppMax = Number(group.max_harga_modal || 0);
+                  const jualMin = Number(group.min_harga_jual || 0);
+                  const jualMax = Number(group.max_harga_jual || 0);
+                  const minEst = Number(group.min_estimasi_kain || 0);
+                  const maxEst = Number(group.max_estimasi_kain || 0);
+
                   return (
-                    <tr 
-                      key={item.id}
-                      style={{
-                        backgroundColor: isSelected ? '#eff6ff' : 'transparent',
-                        transition: 'background-color 0.15s ease',
-                        cursor: 'default'
-                      }}
-                      onMouseEnter={(e) => {
-                        if (!isSelected) e.currentTarget.style.backgroundColor = '#f1f5f9';
-                      }}
-                      onMouseLeave={(e) => {
-                        if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
-                      }}
-                    >
-                      {/* CHECKBOX */}
-                      <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleSelectOne(item.id)}
-                          style={{ cursor: 'pointer' }}
-                        />
-                      </td>
+                    <React.Fragment key={`group-${group.sku_induk}`}>
+                      <tr
+                        onClick={() => toggleExpandGroup(group.sku_induk)}
+                        style={{
+                          backgroundColor: allGroupSelected ? '#eff6ff' : (isExpanded ? '#eef2ff' : '#ffffff'),
+                          cursor: 'pointer',
+                          transition: 'background-color 0.15s ease'
+                        }}
+                        onMouseEnter={(e) => {
+                          if (!allGroupSelected && !isExpanded) e.currentTarget.style.backgroundColor = '#f8fafc';
+                        }}
+                        onMouseLeave={(e) => {
+                          if (!allGroupSelected) e.currentTarget.style.backgroundColor = isExpanded ? '#eef2ff' : '#ffffff';
+                        }}
+                      >
+                        {/* CHECKBOX GROUP */}
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={allGroupSelected}
+                            ref={(el) => { if (el) el.indeterminate = someGroupSelected; }}
+                            onChange={() => toggleSelectGroup(group)}
+                            style={{ cursor: 'pointer' }}
+                            title={`Pilih semua ${variants.length} varian dari ${group.sku_induk}`}
+                          />
+                        </td>
 
-                      {/* NO */}
-                      <td style={{ padding: '5px 8px', textAlign: 'center', color: '#64748b', fontWeight: '600', border: '1px solid #cbd5e1' }}>
-                        {rowNumber}
-                      </td>
+                        {/* NO + EXPAND ICON */}
+                        <td style={{ padding: '6px 8px', textAlign: 'center', color: '#4338ca', fontWeight: '800', border: '1px solid #cbd5e1' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <span>{rowNumber}</span>
+                            {isExpanded ? <ChevronDown size={14} color="#4f46e5" /> : <ChevronRight size={14} color="#6366f1" />}
+                          </div>
+                        </td>
 
-                      {/* NAMA PRODUK & SKU */}
-                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          {item.foto_produk ? (
-                            <img 
-                              src={item.foto_produk} 
-                              alt={item.nama_produk} 
-                              style={{ width: '36px', height: '36px', objectFit: 'cover', borderRadius: '5px', border: '1px solid #cbd5e1', flexShrink: 0 }}
-                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                            />
-                          ) : null}
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '12px', lineHeight: 1.2 }}>
-                              {item.nama_produk}
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#0284c7', fontWeight: '600' }}>
-                              {item.sku}
+                        {/* NAMA PRODUK & SKU INDUK + CHIPS UKURAN */}
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {group.foto_produk ? (
+                              <img
+                                src={group.foto_produk}
+                                alt={group.nama_produk}
+                                style={{ width: '38px', height: '38px', objectFit: 'cover', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0 }}
+                                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              />
+                            ) : (
+                              <div style={{
+                                width: '38px',
+                                height: '38px',
+                                borderRadius: '6px',
+                                backgroundColor: '#eef2ff',
+                                border: '1px solid #c7d2fe',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0
+                              }}>
+                                <Layers size={16} color="#4f46e5" />
+                              </div>
+                            )}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '12.5px', lineHeight: 1.25 }}>
+                                {group.nama_produk}
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                                <span style={{
+                                  display: 'inline-block',
+                                  padding: '1px 6px',
+                                  borderRadius: '4px',
+                                  fontSize: '10.5px',
+                                  fontWeight: '800',
+                                  fontFamily: 'monospace',
+                                  backgroundColor: '#eef2ff',
+                                  color: '#4338ca',
+                                  border: '1px solid #c7d2fe'
+                                }}>
+                                  SKU Induk: {group.sku_induk}
+                                </span>
+                                <span style={{
+                                  display: 'inline-block',
+                                  padding: '1px 6px',
+                                  borderRadius: '4px',
+                                  fontSize: '10px',
+                                  fontWeight: '800',
+                                  backgroundColor: '#f5f3ff',
+                                  color: '#6d28d9',
+                                  border: '1px solid #ddd6fe'
+                                }}>
+                                  {group.total_varian} Varian
+                                </span>
+                                {visibleChips.map((chip, cIdx) => (
+                                  <span
+                                    key={cIdx}
+                                    style={{
+                                      display: 'inline-block',
+                                      padding: '1px 5px',
+                                      borderRadius: '3px',
+                                      fontSize: '9.5px',
+                                      fontWeight: '700',
+                                      fontFamily: 'monospace',
+                                      backgroundColor: '#f1f5f9',
+                                      color: '#334155',
+                                      border: '1px solid #cbd5e1'
+                                    }}
+                                  >
+                                    {chip}
+                                  </span>
+                                ))}
+                                {remainingChips > 0 && (
+                                  <span style={{ fontSize: '9.5px', fontWeight: '700', color: '#64748b' }}>
+                                    +{remainingChips}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* KATEGORI & VARIAN (DISATUKAN) */}
-                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1' }}>
-                        {/* Baris 1: Kategori + Tipe Set + Status Order */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginBottom: '2px' }}>
-                          {/* Kategori Badge */}
-                          <span style={{
-                            display: 'inline-block',
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: '700',
-                            backgroundColor: item.kategori === 'Gamis Syari' ? '#ecfdf5' : item.kategori === 'Gamis Casual' ? '#eff6ff' : item.kategori === 'Gamis Pesta' ? '#faf5ff' : '#f8fafc',
-                            color: item.kategori === 'Gamis Syari' ? '#047857' : item.kategori === 'Gamis Casual' ? '#1d4ed8' : item.kategori === 'Gamis Pesta' ? '#7e22ce' : '#334155',
-                            border: item.kategori === 'Gamis Syari' ? '1px solid #a7f3d0' : item.kategori === 'Gamis Casual' ? '1px solid #bfdbfe' : item.kategori === 'Gamis Pesta' ? '1px solid #e9d5ff' : '1px solid #cbd5e1'
-                          }}>
-                            {item.kategori}
-                          </span>
-
-                          {/* Tipe: Bundle / Satu Setel / Single */}
-                          <span style={{
-                            display: 'inline-block',
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: '700',
-                            backgroundColor: (item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') ? '#f5f3ff' : '#f1f5f9',
-                            color: (item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') ? '#6d28d9' : '#475569',
-                            border: (item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') ? '1px solid #ddd6fe' : '1px solid #cbd5e1'
-                          }}>
-                            {(item.tipe_set === 'Satu Setel' || item.tipe_set === 'Bundle') 
-                              ? `Bundle Set (${Array.isArray(item.bundle_items) ? item.bundle_items.length : 2} Komp)` 
-                              : (item.tipe_set || 'Single')}
-                          </span>
-
-                          {/* Status Order: Ready Stok / PO (Bisa diklik untuk ubah cepat) */}
-                          <span 
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              const nextStatus = item.status_order === 'PO' ? 'Ready Stok' : 'PO';
-                              try {
-                                await fetch(`/api/marketplace/master/${item.id}`, {
-                                  method: 'PUT',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ status_order: nextStatus })
-                                });
-                                setProdukList(prev => prev.map(p => p.id === item.id ? { ...p, status_order: nextStatus } : p));
-                                toastSuccess(`Status "${item.nama_produk}" diubah ke ${nextStatus}`);
-                              } catch (err) {}
-                            }}
-                            title="Klik untuk ubah cepat PO / Ready Stok"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
+                        {/* KATEGORI & STATUS GROUP */}
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginBottom: '2px' }}>
+                            <span style={{
+                              display: 'inline-block',
                               padding: '1px 6px',
                               borderRadius: '4px',
                               fontSize: '10px',
                               fontWeight: '700',
-                              backgroundColor: item.status_order === 'PO' ? '#fff7ed' : '#f0fdf4',
-                              color: item.status_order === 'PO' ? '#c2410c' : '#15803d',
-                              border: item.status_order === 'PO' ? '1px solid #fed7aa' : '1px solid #bbf7d0',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {item.status_order === 'PO' ? 'PO' : 'Ready Stok'}
-                          </span>
-                        </div>
-
-                        {/* Baris 2: Nama Varian Warna / Ukuran */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Tag size={11} color="#0284c7" style={{ flexShrink: 0 }} />
-                          <span style={{ fontWeight: '700', color: '#0f172a', fontSize: '11px', lineHeight: 1.2 }}>
-                            {item.varian || 'Reguler'}
-                          </span>
-                        </div>
-
-                        {/* Baris 3: Kategori HPP Terhubung */}
-                        {item.id_kategori_hpp ? (
-                          <div style={{ marginTop: '2px', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            <span style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                              padding: '1px 5px',
-                              borderRadius: '3px',
-                              fontSize: '9.5px',
-                              fontWeight: '700',
-                              backgroundColor: '#ecfdf5',
-                              color: '#047857',
-                              border: '1px solid #a7f3d0',
-                              whiteSpace: 'nowrap'
-                            }} title={`Terhubung ke HPP: ${item.nama_kategori_hpp || item.id_kategori_hpp} (Rp ${Number(item.hpp_kategori || 0).toLocaleString('id-ID')})`}>
-                              <span>HPP: {item.nama_kategori_hpp || item.id_kategori_hpp}</span>
-                            </span>
-                          </div>
-                        ) : null}
-                      </td>
-
-                      {/* ESTIMASI KAIN (CM & HARGA) */}
-                      <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', verticalAlign: 'middle' }}>
-                        <div style={{
-                          padding: '5px 8px',
-                          borderRadius: '6px',
-                          background: 'linear-gradient(135deg, #f0fdf4 0%, #f0f9ff 100%)',
-                          border: '1px solid #bae6fd',
-                          boxShadow: '0 1px 2px rgba(2, 132, 199, 0.05)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '3px',
-                          minWidth: '200px'
-                        }}>
-                          {/* Baris 1: Ikon + Jenis Kain + Badge CM */}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <Layers size={11} color="#0284c7" />
-                              <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '11px', lineHeight: 1.2 }}>
-                                {item.nama_kain || item.sku_kain || '-'}
-                              </span>
-                            </div>
-                            <span style={{
-                              padding: '1px 5px',
-                              borderRadius: '4px',
-                              backgroundColor: '#ffffff',
-                              color: '#0284c7',
-                              fontSize: '9.5px',
-                              fontWeight: '800',
-                              border: '1px solid #bfdbfe',
-                              whiteSpace: 'nowrap'
+                              backgroundColor: '#eff6ff',
+                              color: '#1d4ed8',
+                              border: '1px solid #bfdbfe'
                             }}>
-                              {Math.round(Number(item.estimasi_kain) || 0)} CM
+                              {group.kategori || 'Umum'}
+                            </span>
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              fontSize: '10px',
+                              fontWeight: '700',
+                              backgroundColor: (group.tipe_set === 'Satu Setel' || group.tipe_set === 'Bundle') ? '#f5f3ff' : '#f1f5f9',
+                              color: (group.tipe_set === 'Satu Setel' || group.tipe_set === 'Bundle') ? '#6d28d9' : '#475569',
+                              border: (group.tipe_set === 'Satu Setel' || group.tipe_set === 'Bundle') ? '1px solid #ddd6fe' : '1px solid #cbd5e1'
+                            }}>
+                              {group.tipe_set || 'Single'}
+                            </span>
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              fontSize: '10px',
+                              fontWeight: '700',
+                              backgroundColor: group.status_order === 'PO' ? '#fff7ed' : group.status_order === 'Campuran' ? '#fef3c7' : '#f0fdf4',
+                              color: group.status_order === 'PO' ? '#c2410c' : group.status_order === 'Campuran' ? '#92400e' : '#15803d',
+                              border: group.status_order === 'PO' ? '1px solid #fed7aa' : group.status_order === 'Campuran' ? '1px solid #fde68a' : '1px solid #bbf7d0'
+                            }}>
+                              {group.status_order || 'Ready Stok'}
                             </span>
                           </div>
+                          <div style={{ fontSize: '10.5px', color: '#4f46e5', fontWeight: '700' }}>
+                            {isExpanded
+                              ? `Menampilkan ${variants.length} varian SKU`
+                              : `Klik untuk lihat rincian ${group.total_varian} SKU`}
+                          </div>
+                        </td>
 
-                          {/* SKU Kain Badge */}
-                          {item.sku_kain ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
+                        {/* ESTIMASI KAIN RINGKAS */}
+                        <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1', verticalAlign: 'middle' }}>
+                          <div style={{
+                            padding: '4px 8px',
+                            borderRadius: '6px',
+                            background: 'linear-gradient(135deg, #f0fdf4 0%, #f0f9ff 100%)',
+                            border: '1px solid #bae6fd',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '2px',
+                            minWidth: '185px'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                              <span style={{ fontWeight: '800', color: '#0f172a', fontSize: '11px' }}>
+                                {group.nama_kain || group.sku_kain || '-'}
+                              </span>
                               <span style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px',
                                 padding: '1px 5px',
-                                borderRadius: '3px',
+                                borderRadius: '4px',
+                                backgroundColor: '#ffffff',
+                                color: '#0284c7',
                                 fontSize: '9.5px',
                                 fontWeight: '800',
-                                backgroundColor: '#fef3c7',
-                                color: '#92400e',
-                                border: '1px solid #fde68a'
-                              }} title={`Master Kain: ${item.nama_kain || item.sku_kain}`}>
-                                <span>SKU Kain: {item.sku_kain}</span>
+                                border: '1px solid #bfdbfe',
+                                whiteSpace: 'nowrap'
+                              }}>
+                                {minEst === maxEst ? `${minEst} CM` : `${minEst}–${maxEst} CM`}
                               </span>
                             </div>
-                          ) : null}
-
-                          {/* Baris 2: Harga / CM & Biaya per Pcs */}
-                          <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '4px',
-                            backgroundColor: '#ffffff',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            border: '1px solid #e2e8f0',
-                            fontSize: '9.5px'
-                          }}>
-                            <span style={{ color: '#64748b' }}>
-                              @Rp {Number(item.harga_kain_cm || 0).toLocaleString('id-ID')}/CM
-                            </span>
-                            <span style={{
-                              fontWeight: '800',
-                              color: '#059669',
-                              whiteSpace: 'nowrap'
-                            }}>
-                              Rp {Math.round((Number(item.estimasi_kain) || 0) * (Number(item.harga_kain_cm) || 0)).toLocaleString('id-ID')}/pcs
-                            </span>
+                            <div style={{ fontSize: '9.5px', color: '#64748b' }}>
+                              @Rp {Number(group.harga_kain_cm || 0).toLocaleString('id-ID')}/CM
+                            </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* JUMLAH STOK TERSEDIA */}
-                      <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                        <span style={{
-                          display: 'inline-block',
-                          padding: '2px 10px',
-                          borderRadius: '4px',
-                          fontSize: '11px',
-                          fontWeight: '800',
-                          backgroundColor: item.stok > item.min_stok ? '#ecfdf5' : item.stok > 0 ? '#fffbeb' : '#fef2f2',
-                          color: item.stok > item.min_stok ? '#059669' : item.stok > 0 ? '#d97706' : '#dc2626',
-                          border: item.stok > item.min_stok ? '1px solid #a7f3d0' : item.stok > 0 ? '1px solid #fde68a' : '1px solid #fecaca',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          {item.stok} {item.satuan}
-                        </span>
-                      </td>
+                        {/* TOTAL STOK GROUP */}
+                        <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                          <span style={{
+                            display: 'inline-block',
+                            padding: '2px 10px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            backgroundColor: group.total_stok > 5 ? '#ecfdf5' : group.total_stok > 0 ? '#fffbeb' : '#fef2f2',
+                            color: group.total_stok > 5 ? '#059669' : group.total_stok > 0 ? '#d97706' : '#dc2626',
+                            border: group.total_stok > 5 ? '1px solid #a7f3d0' : group.total_stok > 0 ? '1px solid #fde68a' : '1px solid #fecaca',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {group.total_stok} {group.satuan || 'PCS'}
+                          </span>
+                          {(group.stok_habis_count > 0 || group.stok_menipis_count > 0) && (
+                            <div style={{ fontSize: '9.5px', color: group.stok_habis_count > 0 ? '#dc2626' : '#d97706', fontWeight: '700', marginTop: '2px' }}>
+                              {group.stok_habis_count > 0 ? `${group.stok_habis_count} habis` : ''}
+                              {group.stok_habis_count > 0 && group.stok_menipis_count > 0 ? ' • ' : ''}
+                              {group.stok_menipis_count > 0 ? `${group.stok_menipis_count} menipis` : ''}
+                            </div>
+                          )}
+                        </td>
 
-                      {/* HARGA HPP */}
-                      <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '700', color: '#475569', fontSize: '12px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', justifyContent: 'flex-end' }}>
-                          <span>{formatRupiah(item.harga_beli)}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setHppModalData({
-                                produkId: item.id,
-                                sku: item.sku,
-                                namaProduk: item.nama_produk,
-                                currentHpp: item.harga_beli,
-                                currentPanjangKain: item.estimasi_kain,
-                                currentKainNama: item.nama_kain,
-                                currentHargaKainCm: item.harga_kain_cm,
-                              })
-                            }
-                            title="Lihat / Edit Rincian HPP (Kain & Jasa) & Update ke Master"
-                            style={{
-                              width: '18px',
-                              height: '18px',
-                              borderRadius: '3px',
-                              border: '1px solid #bae6fd',
-                              backgroundColor: '#f0f9ff',
-                              color: '#0284c7',
+                        {/* RENTANG HARGA HPP */}
+                        <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: '700', color: '#475569', fontSize: '11.5px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
+                          {hppMin === hppMax ? formatRupiah(hppMin) : `${formatRupiah(hppMin)} – ${formatRupiah(hppMax)}`}
+                        </td>
+
+                        {/* RENTANG HARGA JUAL */}
+                        <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: '800', color: '#059669', fontSize: '11.5px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
+                          {jualMin === jualMax ? formatRupiah(jualMin) : `${formatRupiah(jualMin)} – ${formatRupiah(jualMax)}`}
+                        </td>
+
+                        {/* TOKO MARKETPLACE GROUP */}
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}
+                        >
+                          {group.toko_terhubung && group.toko_terhubung.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenIntegrasi({
+                                id: group.sku_induk,
+                                sku: group.sku_induk,
+                                nama_produk: group.nama_produk,
+                                toko_terhubung: group.toko_terhubung
+                              })}
+                              title="Klik untuk melihat Detail Integrasi Toko Marketplace"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '3px 8px',
+                                borderRadius: '5px',
+                                border: 'none',
+                                backgroundColor: '#059669',
+                                color: '#ffffff',
+                                fontSize: '11px',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                                boxShadow: '0 1px 2px rgba(5, 150, 105, 0.3)'
+                              }}
+                            >
+                              <Store size={12} />
+                              <span>{group.toko_terhubung.length} Toko</span>
+                            </button>
+                          ) : (
+                            <span style={{
                               display: 'inline-flex',
                               alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              padding: 0,
-                            }}
-                          >
-                            <Calculator size={10} />
-                          </button>
-                        </div>
-                      </td>
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              fontSize: '10px',
+                              fontWeight: '700',
+                              backgroundColor: '#f8fafc',
+                              color: '#94a3b8',
+                              border: '1px dashed #cbd5e1'
+                            }}>
+                              Belum Terhubung
+                            </span>
+                          )}
+                        </td>
 
-                      {/* HARGA JUAL */}
-                      <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: '800', color: '#059669', fontSize: '12px', whiteSpace: 'nowrap', border: '1px solid #cbd5e1' }}>
-                        {formatRupiah(item.harga_jual)}
-                      </td>
-
-                      {/* TOKO MARKETPLACE (PERSIS TAMPILAN LARAVEL ERP) */}
-                      <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                        {item.toko_terhubung && item.toko_terhubung.length > 0 ? (
+                        {/* AKSI GROUP: TOGGLE RINCIAN */}
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}
+                        >
                           <button
                             type="button"
-                            onClick={() => handleOpenIntegrasi(item)}
-                            title="Klik untuk melihat Detail Integrasi Toko Marketplace"
+                            onClick={() => toggleExpandGroup(group.sku_induk)}
                             style={{
+                              height: '26px',
+                              padding: '0 10px',
+                              borderRadius: '5px',
+                              border: isExpanded ? '1px solid #4f46e5' : '1px solid #c7d2fe',
+                              backgroundColor: isExpanded ? '#4f46e5' : '#eef2ff',
+                              color: isExpanded ? '#ffffff' : '#4338ca',
+                              fontSize: '11px',
+                              fontWeight: '800',
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px',
-                              padding: '3px 8px',
-                              borderRadius: '5px',
-                              border: 'none',
-                              backgroundColor: '#059669',
-                              color: '#ffffff',
-                              fontSize: '11px',
-                              fontWeight: '800',
-                              cursor: 'pointer',
-                              boxShadow: '0 1px 2px rgba(5, 150, 105, 0.3)',
-                              transition: 'all 0.15s ease'
+                              cursor: 'pointer'
                             }}
-                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#047857'}
-                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#059669'}
                           >
-                            <Store size={12} />
-                            <span>{item.toko_terhubung.length} Toko</span>
+                            {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            <span>Rincian ({group.total_varian})</span>
                           </button>
-                        ) : (
-                          <span style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: '700',
-                            backgroundColor: '#f8fafc',
-                            color: '#94a3b8',
-                            border: '1px dashed #cbd5e1'
-                          }}>
-                            Belum Terhubung
-                          </span>
-                        )}
-                      </td>
+                        </td>
+                      </tr>
 
-                      {/* ACTION BUTTONS (Detail, Edit, Hapus) */}
-                      <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          
-                          {/* 1. Detail Eye Button (Teal / Cyan) */}
-                          <button
-                            onClick={() => handleOpenDetail(item)}
-                            title="Lihat Detail Produk"
-                            style={{
-                              width: '26px',
-                              height: '26px',
-                              borderRadius: '4px',
-                              border: 'none',
-                              backgroundColor: '#06b6d4',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              transition: 'opacity 0.15s ease'
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.85'}
-                            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-                          >
-                            <Eye size={13} />
-                          </button>                          {/* 3. Edit Pencil Button (Blue) */}
-                          <button
-                            onClick={() => handleOpenEdit(item)}
-                            title="Edit Data Produk"
-                            style={{
-                              width: '26px',
-                              height: '26px',
-                              borderRadius: '4px',
-                              border: 'none',
-                              backgroundColor: '#0284c7',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              transition: 'opacity 0.15s ease'
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.85'}
-                            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-                          >
-                            <Edit3 size={13} />
-                          </button>
-
-                          {/* 4. Delete Trash Button (Red) */}
-                          <button
-                            onClick={() => handleDelete(item)}
-                            title="Hapus Produk"
-                            style={{
-                              width: '26px',
-                              height: '26px',
-                              borderRadius: '4px',
-                              border: 'none',
-                              backgroundColor: '#ef4444',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              transition: 'opacity 0.15s ease'
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.85'}
-                            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-
-                        </div>
-                      </td>
-
-                    </tr>
+                      {isExpanded && variants.map((variant) =>
+                        renderProductRow(variant, { isChild: true, sizeLabel: variant.size_label })
+                      )}
+                    </React.Fragment>
                   );
                 })
+              ) : (
+                paginatedList.map((item, index) =>
+                  renderProductRow(item, { isChild: false, rowNumber: (currentPage - 1) * entriesPerPage + index + 1 })
+                )
               )}
             </tbody>
           </table>
@@ -2791,7 +3483,7 @@ export default function ProdukView() {
           color: '#64748b'
         }}>
           <div>
-            Menampilkan <strong>{totalCount === 0 ? 0 : (currentPage - 1) * entriesPerPage + 1}</strong> sampai <strong>{Math.min(currentPage * entriesPerPage, totalCount)}</strong> dari <strong>{totalCount}</strong> produk
+            Menampilkan <strong>{totalCount === 0 ? 0 : (currentPage - 1) * entriesPerPage + 1}</strong> sampai <strong>{Math.min(currentPage * entriesPerPage, totalCount)}</strong> dari <strong>{totalCount}</strong> {viewMode === 'grouped' ? `SKU Induk (Total ${totalProduk} Varian SKU)` : 'produk'}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -2988,28 +3680,83 @@ export default function ProdukView() {
                       />
                     </div>
 
-                    <div>
-                      <label style={{ display: 'block', fontSize: '10.5px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>
-                        Kode SKU <span style={{ color: '#ef4444' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="GMS-XXXX"
-                        value={formData.sku}
-                        onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-                        style={{
-                          width: '100%',
-                          padding: '6px 9px',
-                          borderRadius: '5px',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '11.5px',
-                          fontFamily: 'monospace',
-                          fontWeight: '700',
-                          color: '#0284c7',
-                          backgroundColor: '#f8fafc'
-                        }}
-                      />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '10.5px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>
+                          Kode SKU <span style={{ color: '#ef4444' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="GMS-XXXX"
+                          value={formData.sku}
+                          onChange={(e) => {
+                            const nextSku = e.target.value;
+                            setFormData(prev => {
+                              const prevAuto = detectSkuInduk(prev.sku);
+                              const shouldAutoUpdate = !prev.sku_induk || prev.sku_induk === prevAuto;
+                              return {
+                                ...prev,
+                                sku: nextSku,
+                                sku_induk: shouldAutoUpdate ? detectSkuInduk(nextSku) : prev.sku_induk
+                              };
+                            });
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '6px 9px',
+                            borderRadius: '5px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '11.5px',
+                            fontFamily: 'monospace',
+                            fontWeight: '700',
+                            color: '#0284c7',
+                            backgroundColor: '#f8fafc'
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '3px' }}>
+                          <label style={{ fontSize: '10.5px', fontWeight: '700', color: '#334155' }}>
+                            SKU Induk (Auto / Manual)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, sku_induk: detectSkuInduk(prev.sku) }))}
+                            title="Deteksi ulang SKU Induk dari Kode SKU"
+                            style={{
+                              padding: '1px 6px',
+                              fontSize: '9.5px',
+                              fontWeight: '700',
+                              borderRadius: '4px',
+                              border: '1px solid #c7d2fe',
+                              backgroundColor: '#eef2ff',
+                              color: '#4338ca',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Auto
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Contoh: PO-BB-TK-LPJ"
+                          value={formData.sku_induk || ''}
+                          onChange={(e) => setFormData({ ...formData, sku_induk: e.target.value })}
+                          style={{
+                            width: '100%',
+                            padding: '6px 9px',
+                            borderRadius: '5px',
+                            border: '1px solid #c7d2fe',
+                            fontSize: '11.5px',
+                            fontFamily: 'monospace',
+                            fontWeight: '700',
+                            color: '#4338ca',
+                            backgroundColor: '#eef2ff'
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>

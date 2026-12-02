@@ -1,15 +1,280 @@
 import { sendJson, parseJsonBody } from '../utils/response.js';
 import * as XLSX from 'xlsx';
-import { detectSkuKain, detectIdKategoriHpp } from '../utils/autoDetector.util.js';
+import { detectSkuKain, detectIdKategoriHpp, detectSkuInduk } from '../utils/autoDetector.util.js';
+
+let skuIndukEnsured = false;
+async function ensureSkuIndukColumn(pool) {
+  if (skuIndukEnsured) return;
+  try { await pool.query('ALTER TABLE produk_master ADD COLUMN sku_induk VARCHAR(255) NULL'); } catch (_) {}
+  try { await pool.query('ALTER TABLE produk_master ADD INDEX idx_sku_induk (sku_induk)'); } catch (_) {}
+  skuIndukEnsured = true;
+}
+
+let skuIndukBackfillPromise = null;
+async function backfillEmptySkuInduk(pool) {
+  if (skuIndukBackfillPromise) return skuIndukBackfillPromise;
+  skuIndukBackfillPromise = (async () => {
+    try {
+      const [emptyRows] = await pool.query(
+        "SELECT id, kode_sku FROM produk_master WHERE sku_induk IS NULL OR sku_induk = ''"
+      );
+      if (!emptyRows || emptyRows.length === 0) return 0;
+
+      const updates = [];
+      for (const row of emptyRows) {
+        const det = detectSkuInduk(row.kode_sku);
+        if (det) {
+          updates.push({ id: row.id, sku_induk: det });
+        }
+      }
+
+      const chunkSize = 500;
+      for (let i = 0; i < updates.length; i += chunkSize) {
+        const chunk = updates.slice(i, i + chunkSize);
+        const caseParts = chunk.map(() => 'WHEN ? THEN ?').join(' ');
+        const params = [];
+        const ids = [];
+        for (const u of chunk) {
+          params.push(u.id, u.sku_induk);
+          ids.push(u.id);
+        }
+        params.push(ids);
+        await pool.query(
+          `UPDATE produk_master SET sku_induk = CASE id ${caseParts} END WHERE id IN (?)`,
+          params
+        );
+      }
+      return updates.length;
+    } catch (err) {
+      console.warn('[Auto Backfill SKU Induk Warning]:', err.message);
+      return 0;
+    } finally {
+      skuIndukBackfillPromise = null;
+    }
+  })();
+  return skuIndukBackfillPromise;
+}
+
+function extractVariantLabel(kodeSku = '', skuInduk = '') {
+  let s = String(kodeSku || '').trim().toUpperCase();
+  if (s.startsWith('RSG-')) s = s.substring(4);
+  const ind = String(skuInduk || '').trim().toUpperCase();
+  if (!s || !ind || s === ind) return '';
+
+  if (s.startsWith(`${ind}-`) || s.startsWith(`${ind}_`)) {
+    return s.slice(ind.length + 1).replace(/^(?:SIZE|UK)[-_]?/i, '').trim();
+  }
+
+  const SIZE_TOKEN = '(?:[2-8]XL|X{1,5}L|[2-3]XS|XXS|XS|S|M|L|ALL[\\s_-]?SIZE|FREE[\\s_-]?SIZE|JUMBO|NO\\.?[-_\\s]?(?:[1-9]|[1-4]\\d|50)|(?:[1-9]|[1-4]\\d|50))';
+  const midMatch = s.match(new RegExp(`[-_](?:(?:SIZE|UK)[-_])?(${SIZE_TOKEN})(?=-(?:CLN|ROK|CELANA|JLB|RMP|BAWAHAN)-)`, 'i'));
+  const endMatch = s.match(new RegExp(`[-_\\s]+(?:(?:SIZE|UK)[-_\\s]+)?(${SIZE_TOKEN})$`, 'i'));
+  const midSize = midMatch ? midMatch[1].toUpperCase() : '';
+  const endSize = endMatch ? endMatch[1].toUpperCase() : '';
+  if (midSize && endSize) {
+    return midSize === endSize ? endSize : `${midSize} / ${endSize}`;
+  }
+  return endSize || midSize || '';
+}
+
+const SIZE_WEIGHT_MAP = {
+  XXS: 1, '2XS': 1, XS: 2, S: 3, M: 4, L: 5,
+  XL: 6, XXL: 7, '2XL': 7, XXXL: 8, '3XL': 8,
+  XXXXL: 9, '4XL': 9, XXXXXL: 10, '5XL': 10,
+  '6XL': 11, '7XL': 12, '8XL': 13,
+  ALLSIZE: 20, 'ALL SIZE': 20, FREESIZE: 21, 'FREE SIZE': 21, JUMBO: 22
+};
+
+function getSizeSortWeight(label = '') {
+  const raw = String(label || '').trim().toUpperCase();
+  if (!raw) return 9999;
+  const firstToken = raw.split(/\s*\/\s*/)[0].replace(/^NO\.?\s*/i, '').trim();
+  if (SIZE_WEIGHT_MAP[firstToken] !== undefined) return SIZE_WEIGHT_MAP[firstToken];
+  const num = parseInt(firstToken, 10);
+  if (!isNaN(num) && String(num) === firstToken) return 100 + num;
+  return 999;
+}
+
+function cleanParentProductName(name = '') {
+  let s = String(name || '').trim();
+  if (!s) return '';
+  s = s.replace(/\(\s*(?:size|uk\.?|ukuran)?\s*(?:[2-8]xl|x{1,5}l|[2-3]xs|xxs|xs|s|m|l|all[\s_-]?size|free[\s_-]?size|jumbo|no\.?\s*\d{1,2})\s*\)/gi, '');
+  s = s.replace(/\b(?:size|uk\.?|ukuran)\s+(?:[2-8]xl|x{1,5}l|[2-3]xs|xxs|xs|s|m|l)\b/gi, '');
+  s = s.replace(/\s*[-–]\s*(?:[2-8]xl|x{1,5}l|[2-3]xs|xxs|xs|s|m|l)\s*$/i, '');
+  s = s.replace(/\s+,/g, ', ').replace(/\s{2,}/g, ' ').replace(/[-,\s]+$/, '').trim();
+  return s || String(name || '').trim();
+}
+
+async function mapAndAttachStores(pool, laravelPool, rows) {
+  if (!rows || rows.length === 0) return [];
+
+  const skuList = rows.map(r => r.kode_sku).filter(Boolean);
+  const skuListClean = skuList.map(s => s.replace(/^[A-Za-z0-9]+-/, ''));
+  const skuListNoPo = skuList.map(s => s.replace(/^PO-/i, ''));
+  const skuListCleanNoPo = skuList.map(s => s.replace(/^[A-Za-z0-9]+-PO-/i, ''));
+  const skuListRsg = skuList.map(s => `RSG-${s}`);
+  const skuListRsgClean = skuListClean.map(s => `RSG-${s}`);
+  const skuListRsgNoPo = skuListNoPo.map(s => `RSG-${s}`);
+  const allSearchSkus = Array.from(new Set([
+    ...skuList,
+    ...skuListClean,
+    ...skuListNoPo,
+    ...skuListCleanNoPo,
+    ...skuListRsg,
+    ...skuListRsgClean,
+    ...skuListRsgNoPo
+  ].filter(Boolean)));
+
+  const namaList = Array.from(new Set(rows.map(r => r.nama_produk).filter(Boolean)));
+  const storeMap = new Map();
+
+  if (allSearchSkus.length > 0 || namaList.length > 0) {
+    try {
+      let pmSql = `
+        SELECT 
+          pm.sku_marketplace,
+          pm.nama_produk,
+          pm.saluran,
+          pm.nama_saluran,
+          pm.nama_toko,
+          pm.id_toko,
+          pm.stok_marketplace,
+          pm.harga_jual,
+          pm.id_produk_marketplace
+        FROM produk_marketplace pm
+        WHERE 1=1
+      `;
+      const pmParams = [];
+      if (allSearchSkus.length > 0 && namaList.length > 0) {
+        pmSql += ` AND (pm.sku_marketplace IN (?) OR pm.nama_produk IN (?))`;
+        pmParams.push(allSearchSkus, namaList);
+      } else if (allSearchSkus.length > 0) {
+        pmSql += ` AND pm.sku_marketplace IN (?)`;
+        pmParams.push(allSearchSkus);
+      } else if (namaList.length > 0) {
+        pmSql += ` AND pm.nama_produk IN (?)`;
+        pmParams.push(namaList);
+      }
+
+      const [pmRows] = await pool.query(pmSql, pmParams).catch(() => [[]]);
+      const allPmRows = Array.isArray(pmRows) ? [...pmRows] : [];
+
+      if (laravelPool) {
+        try {
+          const [lpmRows] = await laravelPool.query(pmSql, pmParams).catch(() => [[]]);
+          if (Array.isArray(lpmRows) && lpmRows.length > 0) {
+            allPmRows.push(...lpmRows);
+          }
+        } catch (e1) {}
+      }
+
+      const addStoreEntry = (key, entry) => {
+        if (!key) return;
+        const k = String(key).trim().toLowerCase();
+        if (!storeMap.has(k)) {
+          storeMap.set(k, []);
+        }
+        const existing = storeMap.get(k);
+        const isDup = existing.some(e => e.saluran === entry.saluran && String(e.nama_toko || '').toLowerCase().trim() === String(entry.nama_toko || '').toLowerCase().trim());
+        if (!isDup) {
+          existing.push(entry);
+        }
+      };
+
+      for (const pm of allPmRows) {
+        const entry = {
+          saluran: pm.saluran,
+          nama_saluran: pm.nama_saluran || (pm.saluran === 'shopee' ? 'Shopee' : 'TikTok Shop'),
+          nama_toko: pm.nama_toko || (pm.saluran === 'shopee' ? 'Shopee Store' : 'TikTok Shop'),
+          id_toko: pm.id_toko,
+          stok_marketplace: Number(pm.stok_marketplace || 0),
+          harga_jual: Number(pm.harga_jual || 0),
+          id_produk_marketplace: pm.id_produk_marketplace,
+          sku_marketplace: pm.sku_marketplace || ''
+        };
+
+        const s = String(pm.sku_marketplace || '').trim().toLowerCase();
+        if (s) {
+          addStoreEntry(s, entry);
+          addStoreEntry(s.replace(/^[a-z0-9]+-/, ''), entry);
+          addStoreEntry(s.replace(/^po-/, ''), entry);
+          addStoreEntry(s.replace(/^[a-z0-9]+-po-/, ''), entry);
+          if (!s.startsWith('rsg-')) {
+            addStoreEntry(`rsg-${s}`, entry);
+          }
+        }
+
+        const n = String(pm.nama_produk || '').trim().toLowerCase();
+        if (n) {
+          addStoreEntry(n, entry);
+        }
+      }
+    } catch (errPm) {
+      console.warn('[Master Products] Error getting connected stores:', errPm.message);
+    }
+  }
+
+  return rows.map(r => {
+    let parsedBundle = [];
+    if (r.bundle_items) {
+      try {
+        parsedBundle = typeof r.bundle_items === 'string' ? JSON.parse(r.bundle_items) : r.bundle_items;
+      } catch (e) {
+        parsedBundle = [];
+      }
+    }
+    const meterPrice = Number(r.harga_kain_meter) || 0;
+    const computedHargaKainCm = meterPrice > 0 ? Math.round(meterPrice / 100) : 0;
+    const numEst = parseFloat(String(r.estimasi_kain || '').replace(/[^0-9.]/g, ''));
+    const cleanEstimasiKain = !isNaN(numEst) ? String(Math.round(numEst)) : (r.estimasi_kain || '200');
+
+    const sKey = String(r.kode_sku || '').trim().toLowerCase();
+    const sKeyClean = sKey.replace(/^[a-z0-9]+-/, '');
+    const sKeyNoPo = sKey.replace(/^po-/, '');
+    const sKeyCleanNoPo = sKey.replace(/^[a-z0-9]+-po-/, '');
+    const sKeyRsg = `rsg-${sKey}`;
+    const nKey = String(r.nama_produk || '').trim().toLowerCase();
+
+    const candidateStores = [
+      ...(storeMap.get(sKey) || []),
+      ...(storeMap.get(sKeyClean) || []),
+      ...(storeMap.get(sKeyNoPo) || []),
+      ...(storeMap.get(sKeyCleanNoPo) || []),
+      ...(storeMap.get(sKeyRsg) || []),
+      ...(storeMap.get(nKey) || [])
+    ];
+
+    const connectedStores = [];
+    const seenStoreKeys = new Set();
+    for (const st of candidateStores) {
+      const uKey = `${st.saluran}_${String(st.nama_toko || '').toLowerCase().trim()}`;
+      if (!seenStoreKeys.has(uKey)) {
+        seenStoreKeys.add(uKey);
+        connectedStores.push(st);
+      }
+    }
+
+    return {
+      ...r,
+      sku_induk: r.sku_induk || '',
+      sku_induk_detected: detectSkuInduk(r.kode_sku),
+      estimasi_kain: cleanEstimasiKain,
+      bundle_items: parsedBundle,
+      harga_kain_cm: computedHargaKainCm,
+      toko_terhubung: connectedStores
+    };
+  });
+}
 
 export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, laravelPool }) {
   // 0a. Download Template Master Produk (Excel / CSV)
   if ((pathname === '/api/produk/master/template' || pathname === '/api/marketplace/master/template') && req.method === 'GET') {
     try {
+      await ensureSkuIndukColumn(pool);
       const format = (urlObj.searchParams.get('format') || 'xlsx').toLowerCase();
       const type = (urlObj.searchParams.get('type') || 'sample').toLowerCase();
       const templateHeaders = [
         'kode_sku',
+        'sku_induk',
         'nama_produk',
         'kategori',
         'satuan',
@@ -27,6 +292,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
       const sampleData = [
         {
           kode_sku: 'BB-TH-MERAH-LPJ-S',
+          sku_induk: 'BB-TH-MERAH-LPJ',
           nama_produk: 'Baju Batik Tunas Harapan Merah Lengan Panjang Size S',
           kategori: 'Baju Batik',
           satuan: 'PCS',
@@ -42,6 +308,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
         },
         {
           kode_sku: 'ROK-SD-MERAH-M',
+          sku_induk: 'ROK-SD-MERAH',
           nama_produk: 'Rok Rampel Merah SD Size M',
           kategori: 'Rok Seragam',
           satuan: 'PCS',
@@ -57,6 +324,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
         },
         {
           kode_sku: 'PO-KP-GM-LPJ-SD-L',
+          sku_induk: 'PO-KP-GM-LPJ-SD',
           nama_produk: 'Kemeja Putih Katun GM Lengan Panjang SD Size L',
           kategori: 'Kemeja',
           satuan: 'PCS',
@@ -79,7 +347,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
       if (isFullData) {
         const [appProducts] = await pool.query(`
           SELECT 
-            kode_sku, nama_produk, kategori, satuan, harga_jual, harga_modal,
+            kode_sku, sku_induk, nama_produk, kategori, satuan, harga_jual, harga_modal,
             stok_fisik, status, status_order, tipe_set, sku_kain, estimasi_kain, id_kategori_hpp
           FROM produk_master
           WHERE LOWER(tipe_set) = 'single'
@@ -88,6 +356,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
         if (appProducts && appProducts.length > 0) {
           exportRows = appProducts.map(p => ({
             kode_sku: p.kode_sku || '',
+            sku_induk: p.sku_induk || detectSkuInduk(p.kode_sku) || '',
             nama_produk: p.nama_produk || '',
             kategori: p.kategori || 'Pakaian',
             satuan: p.satuan || 'PCS',
@@ -126,7 +395,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
       // Sheet 1: Master_Produk
       const ws1 = XLSX.utils.json_to_sheet(exportRows, { header: templateHeaders });
       ws1['!cols'] = [
-        { wch: 24 }, { wch: 48 }, { wch: 18 }, { wch: 10 },
+        { wch: 24 }, { wch: 22 }, { wch: 48 }, { wch: 18 }, { wch: 10 },
         { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 },
         { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 18 },
         { wch: 20 }
@@ -202,6 +471,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
   // 0b. Import & Smart Upsert Master Produk (Insert baru, Update jika ada perubahan, Skip jika sama)
   if ((pathname === '/api/produk/master/import' || pathname === '/api/marketplace/master/import') && req.method === 'POST') {
     try {
+      await ensureSkuIndukColumn(pool);
       const body = await parseJsonBody(req);
       const items = Array.isArray(body?.items) ? body.items : (Array.isArray(body) ? body : []);
       const kainItems = Array.isArray(body?.kain_items) ? body.kain_items : [];
@@ -290,7 +560,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
       // Ambil seluruh master produk yang ada untuk perbandingan cepat dalam memori
       const [existingRows] = await pool.query(`
         SELECT 
-          id, kode_perusahaan, kode_sku, nama_produk, kategori, satuan,
+          id, kode_perusahaan, kode_sku, sku_induk, nama_produk, kategori, satuan,
           harga_jual, harga_modal, stok_fisik, status, status_order, tipe_set,
           sku_kain, estimasi_kain, id_kategori_hpp
         FROM produk_master
@@ -413,6 +683,9 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
           }
         }
 
+        const rawSkuInduk = item.sku_induk ? String(item.sku_induk).trim() : '';
+        const skuInduk = (rawSkuInduk || detectSkuInduk(cleanSku) || cleanSku).slice(0, 255);
+
         // Jika sku_kain baru belum ada di master_kain, buat entri otomatis di master_kain
         if (skuKain && !kainMap.has(skuKain.toUpperCase())) {
           try {
@@ -429,6 +702,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
         if (existing) {
           // Bandingkan apakah ada perubahan
           const diffs = [];
+          if ((existing.sku_induk || '') !== skuInduk) diffs.push(`sku_induk: "${existing.sku_induk || '-'}" -> "${skuInduk}"`);
           if (existing.nama_produk !== namaProduk) diffs.push(`nama_produk: "${existing.nama_produk}" -> "${namaProduk}"`);
           if (existing.kategori !== kategori) diffs.push(`kategori: "${existing.kategori}" -> "${kategori}"`);
           if (existing.satuan !== satuan) diffs.push(`satuan: "${existing.satuan}" -> "${satuan}"`);
@@ -461,6 +735,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
             // Ada perbedaan -> UPDATE
             await pool.query(`
               UPDATE produk_master SET
+                sku_induk = ?,
                 nama_produk = ?,
                 kategori = ?,
                 satuan = ?,
@@ -475,13 +750,14 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
                 id_kategori_hpp = ?
               WHERE id = ?
             `, [
-              namaProduk, kategori, satuan, hargaJual, hargaModal, stokFisik,
+              skuInduk, namaProduk, kategori, satuan, hargaJual, hargaModal, stokFisik,
               status, statusOrder, tipeSet, skuKain, estimasiKain,
               idKategoriHpp, existing.id
             ]);
             updated++;
             existingMap.set(matchKey, {
               ...existing,
+              sku_induk: skuInduk,
               nama_produk: namaProduk,
               kategori, satuan, harga_jual: hargaJual, harga_modal: hargaModal,
               stok_fisik: stokFisik, status, status_order: statusOrder,
@@ -500,12 +776,12 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
           // Belum ada -> INSERT
           const [insertRes] = await pool.query(`
             INSERT INTO produk_master (
-              kode_perusahaan, kode_sku, nama_produk, kategori, satuan,
+              kode_perusahaan, kode_sku, sku_induk, nama_produk, kategori, satuan,
               harga_jual, harga_modal, stok_fisik, status, status_order,
               tipe_set, sku_kain, estimasi_kain, id_kategori_hpp
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `, [
-            kodePerusahaan, cleanSku, namaProduk, kategori, satuan,
+            kodePerusahaan, cleanSku, skuInduk, namaProduk, kategori, satuan,
             hargaJual, hargaModal, stokFisik, status, statusOrder,
             tipeSet, skuKain, estimasiKain, idKategoriHpp
           ]);
@@ -514,6 +790,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
             id: insertRes.insertId,
             kode_perusahaan: kodePerusahaan,
             kode_sku: cleanSku,
+            sku_induk: skuInduk,
             nama_produk: namaProduk,
             kategori, satuan, harga_jual: hargaJual, harga_modal: hargaModal,
             stok_fisik: stokFisik, status, status_order: statusOrder,
@@ -556,13 +833,16 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
     }
   }
 
-  // 0c. Auto-Detect Relasi Kain & HPP untuk Semua Produk yang masih kosong
+  // 0c. Auto-Detect Relasi Kain, HPP & SKU Induk untuk Semua Produk yang masih kosong
   if ((pathname === '/api/produk/master/auto-detect-all' || pathname === '/api/marketplace/master/auto-detect-all') && req.method === 'POST') {
     try {
+      await ensureSkuIndukColumn(pool);
       const [prods] = await pool.query(`
-        SELECT id, kode_sku, nama_produk, sku_kain, id_kategori_hpp
+        SELECT id, kode_sku, sku_induk, nama_produk, sku_kain, id_kategori_hpp
         FROM produk_master
-        WHERE (sku_kain IS NULL OR sku_kain = '') OR (id_kategori_hpp IS NULL OR id_kategori_hpp = '')
+        WHERE (sku_kain IS NULL OR sku_kain = '')
+           OR (id_kategori_hpp IS NULL OR id_kategori_hpp = '')
+           OR (sku_induk IS NULL OR sku_induk = '')
       `);
 
       const [hppMasterList] = await pool.query('SELECT id_kategori_hpp, nama_kategori_hpp FROM master_hpp_produk');
@@ -571,13 +851,16 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
 
       let kainFilled = 0;
       let hppFilled = 0;
+      let skuIndukFilled = 0;
       let totalUpdated = 0;
 
       for (const p of prods) {
         let updateKain = false;
         let updateHpp = false;
+        let updateInduk = false;
         let newKain = p.sku_kain;
         let newHpp = p.id_kategori_hpp;
+        let newInduk = p.sku_induk;
 
         if (!p.sku_kain || String(p.sku_kain).trim() === '') {
           const det = detectSkuKain(p.kode_sku, p.nama_produk, null);
@@ -605,20 +888,33 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
           }
         }
 
-        if (updateKain || updateHpp) {
-          await pool.query('UPDATE produk_master SET sku_kain = ?, id_kategori_hpp = ? WHERE id = ?', [newKain, newHpp, p.id]);
+        if (!p.sku_induk || String(p.sku_induk).trim() === '') {
+          const detInduk = detectSkuInduk(p.kode_sku);
+          if (detInduk) {
+            newInduk = detInduk;
+            updateInduk = true;
+            skuIndukFilled++;
+          }
+        }
+
+        if (updateKain || updateHpp || updateInduk) {
+          await pool.query(
+            'UPDATE produk_master SET sku_kain = ?, id_kategori_hpp = ?, sku_induk = ? WHERE id = ?',
+            [newKain, newHpp, newInduk, p.id]
+          );
           totalUpdated++;
         }
       }
 
       sendJson(res, 200, {
         status: 'success',
-        message: `Berhasil mendeteksi otomatis! ${totalUpdated} produk diperbarui (${kainFilled} SKU Kain, ${hppFilled} Kategori HPP).`,
+        message: `Berhasil mendeteksi otomatis! ${totalUpdated} produk diperbarui (${kainFilled} SKU Kain, ${hppFilled} Kategori HPP, ${skuIndukFilled} SKU Induk).`,
         summary: {
           scanned: prods.length,
           total_updated: totalUpdated,
           kain_filled: kainFilled,
-          hpp_filled: hppFilled
+          hpp_filled: hppFilled,
+          sku_induk_filled: skuIndukFilled
         }
       });
       return true;
@@ -629,9 +925,97 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
     }
   }
 
+  // 0d. Ambil Daftar SKU Induk Unik beserta Jumlah Varian & Stok
+  if ((pathname === '/api/produk/master/sku-induk-list' || pathname === '/api/marketplace/master/sku-induk-list') && req.method === 'GET') {
+    try {
+      await ensureSkuIndukColumn(pool);
+      const kodePerusahaan = urlObj.searchParams.get('kode_perusahaan');
+      const params = [];
+      let companyFilter = '';
+      if (kodePerusahaan && kodePerusahaan !== 'ALL') {
+        companyFilter = ' AND (kode_perusahaan = ? OR kode_perusahaan IS NULL OR kode_perusahaan = "" OR kode_perusahaan = "RSG")';
+        params.push(kodePerusahaan);
+      }
+      const [rows] = await pool.query(`
+        SELECT sku_induk, COUNT(*) AS total_varian, SUM(COALESCE(stok_fisik, 0)) AS total_stok
+        FROM produk_master
+        WHERE sku_induk IS NOT NULL AND sku_induk != '' ${companyFilter}
+        GROUP BY sku_induk
+        ORDER BY sku_induk ASC
+      `, params);
+      sendJson(res, 200, { status: 'success', data: rows });
+      return true;
+    } catch (err) {
+      console.error('[SKU Induk List Error]:', err);
+      sendJson(res, 500, { status: 'error', message: err.message });
+      return true;
+    }
+  }
+
+  // 0e. Deteksi Massal SKU Induk (Batch CASE UPDATE per 500 baris)
+  if ((pathname === '/api/produk/master/detect-sku-induk' || pathname === '/api/marketplace/master/detect-sku-induk') && req.method === 'POST') {
+    try {
+      await ensureSkuIndukColumn(pool);
+      const body = await parseJsonBody(req).catch(() => ({}));
+      const force = Boolean(body?.force);
+
+      const selectSql = force
+        ? 'SELECT id, kode_sku, sku_induk FROM produk_master'
+        : "SELECT id, kode_sku, sku_induk FROM produk_master WHERE sku_induk IS NULL OR sku_induk = ''";
+      const [prods] = await pool.query(selectSql);
+
+      const updates = [];
+      for (const row of prods) {
+        const detected = detectSkuInduk(row.kode_sku);
+        const current = (row.sku_induk || '').trim();
+        if (detected && detected !== current) {
+          updates.push({ id: row.id, sku_induk: detected });
+        }
+      }
+
+      const chunkSize = 500;
+      for (let i = 0; i < updates.length; i += chunkSize) {
+        const chunk = updates.slice(i, i + chunkSize);
+        const caseParts = chunk.map(() => 'WHEN ? THEN ?').join(' ');
+        const params = [];
+        const ids = [];
+        for (const u of chunk) {
+          params.push(u.id, u.sku_induk);
+          ids.push(u.id);
+        }
+        params.push(ids);
+        await pool.query(
+          `UPDATE produk_master SET sku_induk = CASE id ${caseParts} END WHERE id IN (?)`,
+          params
+        );
+      }
+
+      const [[indukStats]] = await pool.query(
+        "SELECT COUNT(DISTINCT sku_induk) AS total_induk FROM produk_master WHERE sku_induk IS NOT NULL AND sku_induk != ''"
+      );
+      const uniqueInduk = Number(indukStats?.total_induk || 0);
+
+      sendJson(res, 200, {
+        status: 'success',
+        message: `Deteksi SKU Induk selesai! ${updates.length} produk diperbarui menjadi ${uniqueInduk} SKU Induk unik.`,
+        summary: {
+          scanned: prods.length,
+          updated: updates.length,
+          unique_induk: uniqueInduk
+        }
+      });
+      return true;
+    } catch (err) {
+      console.error('[Detect SKU Induk Error]:', err);
+      sendJson(res, 500, { status: 'error', message: err.message });
+      return true;
+    }
+  }
+
   // 1. Ambil Master Produk ERP
   if ((pathname === '/api/produk/master' || pathname === '/api/marketplace/master') && req.method === 'GET') {
     try {
+      await ensureSkuIndukColumn(pool);
       const kodePerusahaan = urlObj.searchParams.get('kode_perusahaan');
       const pageParam = urlObj.searchParams.get('page');
       const limitParam = urlObj.searchParams.get('limit') || urlObj.searchParams.get('entriesPerPage');
@@ -640,7 +1024,13 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
       const tipeSet = urlObj.searchParams.get('tipe_set');
       const statusOrder = urlObj.searchParams.get('status_order');
       const status = urlObj.searchParams.get('status');
+      const skuIndukParam = urlObj.searchParams.get('sku_induk');
       const tokoParam = urlObj.searchParams.get('toko') || urlObj.searchParams.get('id_toko');
+      const groupBy = urlObj.searchParams.get('group_by');
+
+      if (groupBy === 'sku_induk') {
+        await backfillEmptySkuInduk(pool);
+      }
 
       const tabParam = urlObj.searchParams.get('tab');
       const sortParam = urlObj.searchParams.get('sort');
@@ -677,6 +1067,14 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
         whereClauses.push('p.sku_kain = ?');
         whereParams.push(skuKainParam);
       }
+      if (skuIndukParam && skuIndukParam !== 'Semua') {
+        if (skuIndukParam === '__KOSONG__') {
+          whereClauses.push("(p.sku_induk IS NULL OR p.sku_induk = '')");
+        } else {
+          whereClauses.push('p.sku_induk = ?');
+          whereParams.push(skuIndukParam);
+        }
+      }
       if (tokoParam && tokoParam !== 'Semua') {
         let targetSaluran = null;
         let cleanToko = tokoParam.trim();
@@ -704,8 +1102,8 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
       }
       if (search && search.trim()) {
         const q = `%${search.trim()}%`;
-        whereClauses.push('(p.nama_produk LIKE ? OR p.kode_sku LIKE ? OR p.sku_kain LIKE ? OR k.nama_kain LIKE ?)');
-        whereParams.push(q, q, q, q);
+        whereClauses.push('(p.nama_produk LIKE ? OR p.kode_sku LIKE ? OR p.sku_induk LIKE ? OR p.sku_kain LIKE ? OR k.nama_kain LIKE ?)');
+        whereParams.push(q, q, q, q, q);
       }
 
       // Filter berdasarkan Tab aktif
@@ -725,19 +1123,27 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
 
       // Hitung total data untuk halaman aktif
       let total = 0;
+      const grpExpr = "COALESCE(NULLIF(TRIM(p.sku_induk), ''), p.kode_sku)";
       if (isPaginated) {
-        const countSql = `
-          SELECT COUNT(*) as total 
-          FROM produk_master p 
-          LEFT JOIN master_kain k ON p.sku_kain = k.kode_sku_kain
-          ${whereSql}
-        `;
+        const countSql = groupBy === 'sku_induk'
+          ? `
+            SELECT COUNT(DISTINCT ${grpExpr}) as total
+            FROM produk_master p
+            LEFT JOIN master_kain k ON p.sku_kain = k.kode_sku_kain
+            ${whereSql}
+          `
+          : `
+            SELECT COUNT(*) as total 
+            FROM produk_master p 
+            LEFT JOIN master_kain k ON p.sku_kain = k.kode_sku_kain
+            ${whereSql}
+          `;
         const [[countRow]] = await pool.query(countSql, whereParams);
         total = Number(countRow?.total || 0);
       }
 
-      // Hitung tab summary counts keseluruhan (Semua, Tersedia, Menipis, Habis, PO, Ready)
-      let tabCounts = { semua: 0, tersedia: 0, menipis: 0, habis: 0, po: 0, ready: 0 };
+      // Hitung tab summary counts keseluruhan (Semua, Tersedia, Menipis, Habis, PO, Ready, Induk)
+      let tabCounts = { semua: 0, tersedia: 0, menipis: 0, habis: 0, po: 0, ready: 0, induk: 0 };
       if (isPaginated) {
         const baseWhereClauses = [];
         const baseWhereParams = [];
@@ -756,6 +1162,14 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
         if (skuKainParam && skuKainParam !== 'Semua') {
           baseWhereClauses.push('p.sku_kain = ?');
           baseWhereParams.push(skuKainParam);
+        }
+        if (skuIndukParam && skuIndukParam !== 'Semua') {
+          if (skuIndukParam === '__KOSONG__') {
+            baseWhereClauses.push("(p.sku_induk IS NULL OR p.sku_induk = '')");
+          } else {
+            baseWhereClauses.push('p.sku_induk = ?');
+            baseWhereParams.push(skuIndukParam);
+          }
         }
         if (tokoParam && tokoParam !== 'Semua') {
           let targetSaluran = null;
@@ -784,13 +1198,14 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
         }
         if (search && search.trim()) {
           const q = `%${search.trim()}%`;
-          baseWhereClauses.push('(p.nama_produk LIKE ? OR p.kode_sku LIKE ? OR p.sku_kain LIKE ? OR k.nama_kain LIKE ?)');
-          baseWhereParams.push(q, q, q, q);
+          baseWhereClauses.push('(p.nama_produk LIKE ? OR p.kode_sku LIKE ? OR p.sku_induk LIKE ? OR p.sku_kain LIKE ? OR k.nama_kain LIKE ?)');
+          baseWhereParams.push(q, q, q, q, q);
         }
         const baseWhereSql = baseWhereClauses.length > 0 ? ` WHERE ${baseWhereClauses.join(' AND ')}` : '';
         const [[countsRow]] = await pool.query(`
           SELECT 
             COUNT(*) as total_semua,
+            COUNT(DISTINCT ${grpExpr}) as total_induk,
             SUM(CASE WHEN p.stok_fisik > 5 THEN 1 ELSE 0 END) as total_tersedia,
             SUM(CASE WHEN p.stok_fisik > 0 AND p.stok_fisik <= 5 THEN 1 ELSE 0 END) as total_menipis,
             SUM(CASE WHEN p.stok_fisik <= 0 OR p.stok_fisik IS NULL THEN 1 ELSE 0 END) as total_habis,
@@ -808,9 +1223,172 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
             menipis: Number(countsRow.total_menipis || 0),
             habis: Number(countsRow.total_habis || 0),
             po: Number(countsRow.total_po || 0),
-            ready: Number(countsRow.total_ready || 0)
+            ready: Number(countsRow.total_ready || 0),
+            induk: Number(countsRow.total_induk || 0)
           };
         }
+      }
+
+      if (groupBy === 'sku_induk') {
+        const orderByGroup = (sortParam === 'nama_produk' || sortParam === 'nama' || sortParam === 'asc')
+          ? 'sku_induk ASC'
+          : 'latest_id DESC';
+        let groupSql = `
+          SELECT
+            ${grpExpr} AS sku_induk,
+            MAX(p.id) AS latest_id,
+            COUNT(*) AS total_varian,
+            SUM(COALESCE(p.stok_fisik, 0)) AS total_stok,
+            MIN(COALESCE(p.harga_jual, 0)) AS min_harga_jual,
+            MAX(COALESCE(p.harga_jual, 0)) AS max_harga_jual,
+            MIN(COALESCE(p.harga_modal, 0)) AS min_harga_modal,
+            MAX(COALESCE(p.harga_modal, 0)) AS max_harga_modal
+          FROM produk_master p
+          LEFT JOIN master_kain k ON p.sku_kain = k.kode_sku_kain
+          ${whereSql}
+          GROUP BY ${grpExpr}
+          ORDER BY ${orderByGroup}
+        `;
+        const groupParams = [...whereParams];
+        if (isPaginated) {
+          groupSql += ' LIMIT ? OFFSET ?';
+          groupParams.push(limit, offset);
+        }
+
+        const [groupRows] = await pool.query(groupSql, groupParams);
+        if (!groupRows || groupRows.length === 0) {
+          sendJson(res, 200, {
+            status: 'success',
+            grouped: true,
+            data: [],
+            pagination: {
+              page,
+              limit,
+              total,
+              totalPages: Math.ceil(total / limit) || 1
+            },
+            counts: tabCounts
+          });
+          return true;
+        }
+
+        const groupKeys = groupRows.map(g => g.sku_induk);
+        const childWhereParts = [...whereClauses, `${grpExpr} IN (?)`];
+        const childParams = [...whereParams, groupKeys];
+        const childSql = `
+          SELECT 
+            p.*,
+            k.nama_kain,
+            k.jenis_kain,
+            k.warna as warna_kain,
+            k.satuan as satuan_kain,
+            k.stok_kain,
+            k.harga_per_meter as harga_kain_meter,
+            h.nama_kategori_hpp,
+            h.total_hpp as hpp_kategori
+          FROM produk_master p
+          LEFT JOIN master_kain k ON p.sku_kain = k.kode_sku_kain
+          LEFT JOIN master_hpp_produk h ON p.id_kategori_hpp = h.id_kategori_hpp
+          WHERE ${childWhereParts.join(' AND ')}
+          ORDER BY p.kode_sku ASC
+        `;
+        const [childRows] = await pool.query(childSql, childParams);
+        const mappedChildren = await mapAndAttachStores(pool, laravelPool, childRows);
+
+        const groupBuckets = new Map();
+        for (const ch of mappedChildren) {
+          const gKey = (ch.sku_induk && String(ch.sku_induk).trim()) ? String(ch.sku_induk).trim() : ch.kode_sku;
+          if (!groupBuckets.has(gKey)) groupBuckets.set(gKey, []);
+          groupBuckets.get(gKey).push(ch);
+        }
+
+        const groupedData = groupRows.map(g => {
+          const rawVariants = groupBuckets.get(g.sku_induk) || [];
+          const variants = rawVariants
+            .map(v => ({
+              ...v,
+              size_label: extractVariantLabel(v.kode_sku, g.sku_induk)
+            }))
+            .sort((a, b) => {
+              const wa = getSizeSortWeight(a.size_label);
+              const wb = getSizeSortWeight(b.size_label);
+              if (wa !== wb) return wa - wb;
+              return String(a.kode_sku || '').localeCompare(String(b.kode_sku || ''));
+            });
+
+          const first = variants[0] || {};
+          const rawName = (variants.find(v => v.nama_produk)?.nama_produk) || g.sku_induk;
+          const displayName = variants.length > 1 ? cleanParentProductName(rawName) : rawName;
+          const fotoProduk = (variants.find(v => v.foto_produk)?.foto_produk) || '';
+
+          const poCount = variants.filter(v => v.status_order === 'PO').length;
+          const statusOrderGroup = poCount === variants.length && variants.length > 0
+            ? 'PO'
+            : (poCount === 0 ? 'Ready Stok' : 'Campuran');
+
+          const estValues = variants
+            .map(v => Number(v.estimasi_kain))
+            .filter(n => !isNaN(n) && n > 0);
+          const minEst = estValues.length > 0 ? Math.min(...estValues) : 0;
+          const maxEst = estValues.length > 0 ? Math.max(...estValues) : 0;
+
+          const stokHabisCount = variants.filter(v => Number(v.stok_fisik || 0) <= 0).length;
+          const stokMenipisCount = variants.filter(v => {
+            const s = Number(v.stok_fisik || 0);
+            return s > 0 && s <= 5;
+          }).length;
+
+          const allStores = [];
+          const seenStores = new Set();
+          for (const v of variants) {
+            for (const st of (v.toko_terhubung || [])) {
+              const uKey = `${st.saluran}_${String(st.nama_toko || '').toLowerCase().trim()}`;
+              if (!seenStores.has(uKey)) {
+                seenStores.add(uKey);
+                allStores.push(st);
+              }
+            }
+          }
+
+          return {
+            sku_induk: g.sku_induk,
+            nama_produk: displayName,
+            foto_produk: fotoProduk,
+            kategori: first.kategori || 'Gamis Casual',
+            tipe_set: first.tipe_set || 'Single',
+            status_order: statusOrderGroup,
+            satuan: first.satuan || 'PCS',
+            sku_kain: (variants.find(v => v.sku_kain)?.sku_kain) || '',
+            nama_kain: (variants.find(v => v.nama_kain)?.nama_kain) || '',
+            harga_kain_cm: Number((variants.find(v => v.harga_kain_cm > 0)?.harga_kain_cm) || 0),
+            min_estimasi_kain: minEst,
+            max_estimasi_kain: maxEst,
+            total_varian: Number(g.total_varian || variants.length),
+            total_stok: Number(g.total_stok || 0),
+            stok_habis_count: stokHabisCount,
+            stok_menipis_count: stokMenipisCount,
+            min_harga_jual: Number(g.min_harga_jual || 0),
+            max_harga_jual: Number(g.max_harga_jual || 0),
+            min_harga_modal: Number(g.min_harga_modal || 0),
+            max_harga_modal: Number(g.max_harga_modal || 0),
+            toko_terhubung: allStores,
+            variants
+          };
+        });
+
+        sendJson(res, 200, {
+          status: 'success',
+          grouped: true,
+          data: groupedData,
+          pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit) || 1
+          },
+          counts: tabCounts
+        });
+        return true;
       }
 
       let sql = `
@@ -838,163 +1416,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
       }
 
       const [rows] = await pool.query(sql, queryParams);
-
-      // Tarik info toko marketplace terhubung untuk setiap SKU di baris ini
-      const skuList = rows.map(r => r.kode_sku).filter(Boolean);
-      const skuListClean = skuList.map(s => s.replace(/^[A-Za-z0-9]+-/, ''));
-      const skuListNoPo = skuList.map(s => s.replace(/^PO-/i, ''));
-      const skuListCleanNoPo = skuList.map(s => s.replace(/^[A-Za-z0-9]+-PO-/i, ''));
-      const skuListRsg = skuList.map(s => `RSG-${s}`);
-      const skuListRsgClean = skuListClean.map(s => `RSG-${s}`);
-      const skuListRsgNoPo = skuListNoPo.map(s => `RSG-${s}`);
-      const allSearchSkus = Array.from(new Set([
-        ...skuList,
-        ...skuListClean,
-        ...skuListNoPo,
-        ...skuListCleanNoPo,
-        ...skuListRsg,
-        ...skuListRsgClean,
-        ...skuListRsgNoPo
-      ].filter(Boolean)));
-
-      const namaList = Array.from(new Set(rows.map(r => r.nama_produk).filter(Boolean)));
-      const storeMap = new Map();
-
-      if (allSearchSkus.length > 0 || namaList.length > 0) {
-        try {
-          let pmSql = `
-            SELECT 
-              pm.sku_marketplace,
-              pm.nama_produk,
-              pm.saluran,
-              pm.nama_saluran,
-              pm.nama_toko,
-              pm.id_toko,
-              pm.stok_marketplace,
-              pm.harga_jual,
-              pm.id_produk_marketplace
-            FROM produk_marketplace pm
-            WHERE 1=1
-          `;
-          const pmParams = [];
-          if (allSearchSkus.length > 0 && namaList.length > 0) {
-            pmSql += ` AND (pm.sku_marketplace IN (?) OR pm.nama_produk IN (?))`;
-            pmParams.push(allSearchSkus, namaList);
-          } else if (allSearchSkus.length > 0) {
-            pmSql += ` AND pm.sku_marketplace IN (?)`;
-            pmParams.push(allSearchSkus);
-          } else if (namaList.length > 0) {
-            pmSql += ` AND pm.nama_produk IN (?)`;
-            pmParams.push(namaList);
-          }
-
-          const [pmRows] = await pool.query(pmSql, pmParams).catch(() => [[]]);
-          const allPmRows = Array.isArray(pmRows) ? [...pmRows] : [];
-
-          if (laravelPool) {
-            try {
-              const [lpmRows] = await laravelPool.query(pmSql, pmParams).catch(() => [[]]);
-              if (Array.isArray(lpmRows) && lpmRows.length > 0) {
-                allPmRows.push(...lpmRows);
-              }
-            } catch (e1) {}
-          }
-
-          const addStoreEntry = (key, entry) => {
-            if (!key) return;
-            const k = String(key).trim().toLowerCase();
-            if (!storeMap.has(k)) {
-              storeMap.set(k, []);
-            }
-            const existing = storeMap.get(k);
-            const isDup = existing.some(e => e.saluran === entry.saluran && String(e.nama_toko || '').toLowerCase().trim() === String(entry.nama_toko || '').toLowerCase().trim());
-            if (!isDup) {
-              existing.push(entry);
-            }
-          };
-
-          for (const pm of allPmRows) {
-            const entry = {
-              saluran: pm.saluran,
-              nama_saluran: pm.nama_saluran || (pm.saluran === 'shopee' ? 'Shopee' : 'TikTok Shop'),
-              nama_toko: pm.nama_toko || (pm.saluran === 'shopee' ? 'Shopee Store' : 'TikTok Shop'),
-              id_toko: pm.id_toko,
-              stok_marketplace: Number(pm.stok_marketplace || 0),
-              harga_jual: Number(pm.harga_jual || 0),
-              id_produk_marketplace: pm.id_produk_marketplace,
-              sku_marketplace: pm.sku_marketplace || ''
-            };
-
-            const s = String(pm.sku_marketplace || '').trim().toLowerCase();
-            if (s) {
-              addStoreEntry(s, entry);
-              addStoreEntry(s.replace(/^[a-z0-9]+-/, ''), entry);
-              addStoreEntry(s.replace(/^po-/, ''), entry);
-              addStoreEntry(s.replace(/^[a-z0-9]+-po-/, ''), entry);
-              if (!s.startsWith('rsg-')) {
-                addStoreEntry(`rsg-${s}`, entry);
-              }
-            }
-
-            const n = String(pm.nama_produk || '').trim().toLowerCase();
-            if (n) {
-              addStoreEntry(n, entry);
-            }
-          }
-        } catch (errPm) {
-          console.warn('[Master Products] Error getting connected stores:', errPm.message);
-        }
-      }
-
-      const mapped = rows.map(r => {
-        let parsedBundle = [];
-        if (r.bundle_items) {
-          try {
-            parsedBundle = typeof r.bundle_items === 'string' ? JSON.parse(r.bundle_items) : r.bundle_items;
-          } catch (e) {
-            parsedBundle = [];
-          }
-        }
-        // Hitung harga_kain_cm murni dari master_kain (harga_per_meter / 100)
-        const meterPrice = Number(r.harga_kain_meter) || 0;
-        const computedHargaKainCm = meterPrice > 0 ? Math.round(meterPrice / 100) : 0;
-        const numEst = parseFloat(String(r.estimasi_kain || '').replace(/[^0-9.]/g, ''));
-        const cleanEstimasiKain = !isNaN(numEst) ? String(Math.round(numEst)) : (r.estimasi_kain || '200');
-
-        const sKey = String(r.kode_sku || '').trim().toLowerCase();
-        const sKeyClean = sKey.replace(/^[a-z0-9]+-/, '');
-        const sKeyNoPo = sKey.replace(/^po-/, '');
-        const sKeyCleanNoPo = sKey.replace(/^[a-z0-9]+-po-/, '');
-        const sKeyRsg = `rsg-${sKey}`;
-        const nKey = String(r.nama_produk || '').trim().toLowerCase();
-
-        const candidateStores = [
-          ...(storeMap.get(sKey) || []),
-          ...(storeMap.get(sKeyClean) || []),
-          ...(storeMap.get(sKeyNoPo) || []),
-          ...(storeMap.get(sKeyCleanNoPo) || []),
-          ...(storeMap.get(sKeyRsg) || []),
-          ...(storeMap.get(nKey) || [])
-        ];
-
-        const connectedStores = [];
-        const seenStoreKeys = new Set();
-        for (const st of candidateStores) {
-          const uKey = `${st.saluran}_${String(st.nama_toko || '').toLowerCase().trim()}`;
-          if (!seenStoreKeys.has(uKey)) {
-            seenStoreKeys.add(uKey);
-            connectedStores.push(st);
-          }
-        }
-
-        return {
-          ...r,
-          estimasi_kain: cleanEstimasiKain,
-          bundle_items: parsedBundle,
-          harga_kain_cm: computedHargaKainCm,
-          toko_terhubung: connectedStores
-        };
-      });
+      const mapped = await mapAndAttachStores(pool, laravelPool, rows);
 
       if (isPaginated) {
         sendJson(res, 200, {
@@ -1021,6 +1443,7 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
   // 2. Simpan / Batch Simpan ke Master Produk ERP
   if ((pathname === '/api/produk/master' || pathname === '/api/marketplace/master') && req.method === 'POST') {
     try {
+      await ensureSkuIndukColumn(pool);
       const body = await parseJsonBody(req);
       const items = Array.isArray(body) ? body : [body];
       
@@ -1039,6 +1462,9 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
           const kodePerusahaan = String(item.kode_perusahaan || item.company_code || 'RSG').slice(0, 32);
           const rawSku = String(item.kode_sku || item.sku || `SKU-${Date.now()}-${i + idx}`).trim();
           const kodeSku = (rawSku.startsWith('RSG-') ? rawSku.substring(4) : rawSku).slice(0, 255);
+          const skuInduk = (item.sku_induk && String(item.sku_induk).trim())
+            ? String(item.sku_induk).trim().slice(0, 255)
+            : detectSkuInduk(kodeSku);
           const namaProduk = String(item.nama_produk || 'Produk').slice(0, 255);
           const kategori = String(item.kategori || 'Gamis Casual').slice(0, 64);
           const satuan = String(item.satuan || 'PCS').slice(0, 32);
@@ -1056,17 +1482,18 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
           const idKategoriHpp = item.id_kategori_hpp ? String(item.id_kategori_hpp).slice(0, 64) : null;
           const skuKain = item.sku_kain ? String(item.sku_kain).slice(0, 64) : null;
 
-          values.push(kodePerusahaan, kodeSku, namaProduk, kategori, satuan, hargaJual, hargaModal, stokFisik, status, statusOrder, fotoProduk, tipeSet, bundleItems, estimasiKain, idKategoriHpp, skuKain);
-          return '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+          values.push(kodePerusahaan, kodeSku, skuInduk, namaProduk, kategori, satuan, hargaJual, hargaModal, stokFisik, status, statusOrder, fotoProduk, tipeSet, bundleItems, estimasiKain, idKategoriHpp, skuKain);
+          return '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
         }).join(', ');
 
         const sql = `
           INSERT INTO produk_master (
-            kode_perusahaan, kode_sku, nama_produk, kategori, satuan,
+            kode_perusahaan, kode_sku, sku_induk, nama_produk, kategori, satuan,
             harga_jual, harga_modal, stok_fisik, status, status_order, foto_produk,
             tipe_set, bundle_items, estimasi_kain, id_kategori_hpp, sku_kain
           ) VALUES ${placeholders}
           ON DUPLICATE KEY UPDATE
+            sku_induk = COALESCE(NULLIF(VALUES(sku_induk), ''), sku_induk),
             nama_produk = VALUES(nama_produk),
             kategori = VALUES(kategori),
             satuan = VALUES(satuan),
@@ -1161,12 +1588,13 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
   const masterIdMatch = pathname.match(/^\/api\/(?:produk|marketplace)\/master\/([^/]+)$/);
   if (masterIdMatch && req.method === 'PUT') {
     try {
+      await ensureSkuIndukColumn(pool);
       const body = await parseJsonBody(req);
       const sets = [];
       const values = [];
       const allowed = [
         'nama_produk', 'kategori', 'satuan', 'harga_jual', 'harga_modal',
-        'stok_fisik', 'status', 'status_order', 'kode_sku', 'kode_perusahaan',
+        'stok_fisik', 'status', 'status_order', 'kode_sku', 'sku_induk', 'kode_perusahaan',
         'tipe_set', 'bundle_items', 'estimasi_kain',
         'id_kategori_hpp', 'sku_kain'
       ];
@@ -1175,6 +1603,10 @@ export async function handleMasterRoutes(req, res, pathname, urlObj, { pool, lar
           sets.push(`${col} = ?`);
           if (col === 'bundle_items' && typeof body[col] === 'object' && body[col] !== null) {
             values.push(JSON.stringify(body[col]));
+          } else if (col === 'sku_induk') {
+            const trimmedInduk = String(body[col] || '').trim();
+            const fallbackInduk = body.kode_sku ? detectSkuInduk(body.kode_sku) : '';
+            values.push((trimmedInduk || fallbackInduk).slice(0, 255));
           } else {
             values.push(body[col]);
           }

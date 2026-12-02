@@ -1,4 +1,5 @@
 import { sendJson, parseJsonBody } from '../utils/response.js';
+import { detectSkuInduk } from '../utils/autoDetector.util.js';
 
 let skuColumnsEnsured = false;
 async function ensureSkuColumns(pool) {
@@ -6,6 +7,8 @@ async function ensureSkuColumns(pool) {
   try { await pool.query('ALTER TABLE produk_marketplace ADD COLUMN kode_sku_master VARCHAR(255) NULL'); } catch (_) {}
   try { await pool.query('ALTER TABLE produk_marketplace ADD COLUMN id_varian_marketplace VARCHAR(128) NULL'); } catch (_) {}
   try { await pool.query('ALTER TABLE produk_marketplace ADD INDEX idx_sku_master (kode_sku_master)'); } catch (_) {}
+  try { await pool.query('ALTER TABLE produk_master ADD COLUMN sku_induk VARCHAR(255) NULL'); } catch (_) {}
+  try { await pool.query('ALTER TABLE produk_master ADD INDEX idx_sku_induk (sku_induk)'); } catch (_) {}
   skuColumnsEnsured = true;
 }
 
@@ -353,6 +356,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, s
           uniqueMasterMap.set(skuKey, [
             r.kode_perusahaan || kode_perusahaan || 'RSG',
             rawSku,
+            detectSkuInduk(rawSku) || rawSku,
             nama,
             'Gamis Casual',
             'PCS',
@@ -374,7 +378,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, s
         const chunk = uniqueRows.slice(i, i + 500);
         const [insRes] = await pool.query(`
           INSERT IGNORE INTO produk_master (
-            kode_perusahaan, kode_sku, nama_produk, kategori, satuan,
+            kode_perusahaan, kode_sku, sku_induk, nama_produk, kategori, satuan,
             harga_jual, harga_modal, stok_fisik, status, status_order, tipe_set, foto_produk
           ) VALUES ?
         `, [chunk]);

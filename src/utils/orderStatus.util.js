@@ -35,3 +35,27 @@ export function detectBundleSet(namaProduk = '', sku = '') {
   return 'Single';
 }
 
+/**
+ * Deteksi SKU Induk otomatis dengan menghapus akhiran ukuran/varian pakaian.
+ */
+export function detectSkuInduk(sku = '') {
+  let s = String(sku || '').trim().toUpperCase();
+  if (!s) return '';
+
+  if (s.startsWith('RSG-')) {
+    s = s.substring(4);
+  }
+
+  const SIZE_PATTERN = '(?:[2-8]XL|X{1,5}L|[2-3]XS|XXS|XS|S|M|L|ALL[\\s_-]?SIZE|FREE[\\s_-]?SIZE|JUMBO|NO\\.?[-_\\s]?(?:[1-9]|[1-4]\\d|50)|(?:[1-9]|[1-4]\\d|50))';
+
+  if (/^SET[-_]/i.test(s)) {
+    const midSizeRe = new RegExp(`[-_](?:(?:SIZE|UK)[-_])?${SIZE_PATTERN}(?=-(?:CLN|ROK|CELANA|JLB|RMP|BAWAHAN)-)`, 'i');
+    s = s.replace(midSizeRe, '');
+  }
+
+  const endSizeRe = new RegExp(`[-_\\s]+(?:(?:SIZE|UK)[-_\\s]+)?${SIZE_PATTERN}$`, 'i');
+  const stripped = s.replace(endSizeRe, '').replace(/[-_]+$/, '').trim();
+
+  return (stripped.length >= 2 ? stripped : s).slice(0, 255);
+}
+

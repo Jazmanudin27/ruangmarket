@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import '../server/config/env.js';
+import { detectSkuInduk } from '../server/utils/autoDetector.util.js';
 
 // CLI Flags:
 //   node scripts/migrate-from-laravel.js                -> Default: tenant_id=2 (Ruang Seragam -> RSG)
@@ -213,15 +214,17 @@ async function run() {
           ? JSON.stringify(bundleMap.get(p.id).map(b => ({ sku: b.sku, nama_produk: b.nama_produk, qty: b.qty })))
           : null;
         const estKain = estKainCm > 0 ? String(estKainCm) : '0';
+        const skuInduk = ((p.sku_induk || '').trim() || detectSkuInduk(sku)).slice(0, 250);
 
         await dst.query(`
           INSERT INTO produk_master (
-            kode_perusahaan, kode_sku, nama_produk, kategori, satuan,
+            kode_perusahaan, kode_sku, sku_induk, nama_produk, kategori, satuan,
             harga_jual, harga_modal, stok_fisik, status, status_order,
             tipe_set, bundle_items, estimasi_kain, foto_produk,
             dibuat_pada, diperbarui_pada
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), COALESCE(?, NOW()))
           ON DUPLICATE KEY UPDATE
+            sku_induk = COALESCE(NULLIF(VALUES(sku_induk), ''), sku_induk),
             nama_produk = VALUES(nama_produk),
             kategori = VALUES(kategori),
             satuan = VALUES(satuan),
@@ -236,7 +239,7 @@ async function run() {
             foto_produk = COALESCE(NULLIF(VALUES(foto_produk), ''), foto_produk),
             diperbarui_pada = VALUES(diperbarui_pada)
         `, [
-          mapTenantCode(p.tenant_id), sku, (p.name || sku).slice(0, 250), kategori.slice(0, 60),
+          mapTenantCode(p.tenant_id), sku, skuInduk, (p.name || sku).slice(0, 250), kategori.slice(0, 60),
           (p.unit || 'PCS').slice(0, 30), Number(p.price || 0), Number(p.cost_price || 0),
           parseInt(p.stock || 0, 10), p.is_active === 0 ? 'Nonaktif' : 'Aktif', statusOrder,
           tipeSet, bundleItemsJson, estKain, p.image_url || '',
