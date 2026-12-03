@@ -964,5 +964,61 @@ export class ShopeeService {
     }
     return res;
   }
+
+  // 12. Ambil Daftar Transaksi & Saldo Dompet (Seller Wallet) dari Shopee Open API v2
+  async getWalletTransactionList(shopId, accessToken, pageSize = 30) {
+    const sId = String(shopId || '');
+    const timestamp = Math.floor(Date.now() / 1000);
+    const createTimeTo = timestamp;
+    const createTimeFrom = timestamp - (30 * 24 * 60 * 60);
+    const path = '/api/v2/payment/get_wallet_transaction_list';
+    const sign = this.generateSignature(path, timestamp, accessToken, sId);
+
+    const query = new URLSearchParams({
+      partner_id: String(this.partnerId),
+      timestamp: String(timestamp),
+      access_token: String(accessToken),
+      shop_id: sId,
+      sign,
+      page_no: '0',
+      page_size: String(pageSize),
+      create_time_from: String(createTimeFrom),
+      create_time_to: String(createTimeTo)
+    });
+
+    const url = `${this.baseUrl}${path}?${query.toString()}`;
+    const res = await this.requestGet(url, 2);
+    if (res.error && res.error !== '') {
+      throw new Error(`Shopee Wallet Error: ${res.message || res.error}`);
+    }
+
+    const rawList = Array.isArray(res.response?.transaction_list) ? res.response.transaction_list : [];
+    const transactions = rawList.map((tx) => {
+      const amtRaw = Number(tx.amount || 0);
+      const txTab = String(tx.transaction_tab_type || tx.transaction_type || '').toUpperCase();
+      const isOut = amtRaw < 0 || txTab.includes('WITHDRAW') || String(tx.money_flow || '').toUpperCase() === 'MONEY_OUT';
+      const createTs = Number(tx.create_time || 0);
+      const txDate = createTs > 0 ? new Date(createTs * 1000) : new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const formattedDate = `${txDate.getFullYear()}-${pad(txDate.getMonth() + 1)}-${pad(txDate.getDate())} ${pad(txDate.getHours())}:${pad(txDate.getMinutes())}:${pad(txDate.getSeconds())}`;
+
+      return {
+        transaction_id: String(tx.transaction_id || tx.order_sn || `SHP-${createTs}-${Math.abs(amtRaw)}`),
+        transaction_date: formattedDate,
+        type: String(tx.transaction_type || (isOut ? 'Penarikan' : 'Pencairan')).slice(0, 95),
+        description: String(tx.reason || tx.description || tx.order_sn || tx.transaction_type || 'Mutasi Dompet Shopee'),
+        amount: Math.abs(amtRaw),
+        direction: isOut ? 'out' : 'in',
+        current_balance: tx.current_balance !== undefined && tx.current_balance !== null ? Number(tx.current_balance) : null,
+        raw_data: JSON.stringify(tx)
+      };
+    });
+
+    const latestWithBal = transactions.find((t) => t.current_balance !== null);
+    return {
+      balance: latestWithBal ? Number(latestWithBal.current_balance || 0) : 0,
+      transactions
+    };
+  }
 }
 

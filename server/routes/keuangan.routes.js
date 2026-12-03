@@ -91,6 +91,10 @@ async function ensureKeuanganTable(pool) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Mutasi Kas Masuk dan Keluar';
   `);
 
+  try {
+    await pool.query('ALTER TABLE mutasi_kas ADD COLUMN tujuan_bank VARCHAR(100) NULL');
+  } catch (_) {}
+
   // Seed mutasi jika tabel kosong
   const [[countRow]] = await pool.query('SELECT COUNT(*) as total FROM mutasi_kas');
   if (countRow.total === 0) {
@@ -239,39 +243,77 @@ export async function handleKeuanganRoutes(req, res, pathname, urlObj, { pool })
 
   // ─── MUTASI KAS API ENDPOINTS ───────────────────────────────────────────────
 
-  // 1. GET /api/keuangan/mutasi (Server-Side Pagination ala Laravel)
+  // 1. GET /api/keuangan/mutasi (Running Balance + Saldo Awal + Server-Side Pagination)
   if (pathname === '/api/keuangan/mutasi' && req.method === 'GET') {
     try {
       await ensureKeuanganTableOnce(pool).catch(() => {});
       const kodePerusahaan = urlObj.searchParams.get('kode_perusahaan') || 'RSG';
-      const jenisMutasi = urlObj.searchParams.get('jenis_mutasi');
-      const kodeBank = urlObj.searchParams.get('kode_bank');
-      const kategori = urlObj.searchParams.get('kategori');
-      const tglAwal = urlObj.searchParams.get('tgl_awal');
-      const tglAkhir = urlObj.searchParams.get('tgl_akhir');
+      const jenisMutasi = (urlObj.searchParams.get('jenis_mutasi') || 'semua').toLowerCase();
+      const kodeBank = (urlObj.searchParams.get('kode_bank') || 'Semua').trim();
+      const kategori = (urlObj.searchParams.get('kategori') || 'Semua').trim();
+      const tglAwal = (urlObj.searchParams.get('tgl_awal') || '').trim();
+      const tglAkhir = (urlObj.searchParams.get('tgl_akhir') || '').trim();
       const search = (urlObj.searchParams.get('search') || '').trim();
       const pageParam = urlObj.searchParams.get('page');
       const limitParam = urlObj.searchParams.get('limit') || urlObj.searchParams.get('per_page') || urlObj.searchParams.get('entriesPerPage');
 
       const isPaginated = pageParam !== null || limitParam !== null;
       const page = Math.max(1, parseInt(pageParam || '1', 10));
-      const limit = Math.max(1, Math.min(200, parseInt(limitParam || '25', 10)));
+      const limit = Math.max(1, Math.min(500, parseInt(limitParam || '25', 10)));
       const offset = (page - 1) * limit;
 
-      let whereSql = ' WHERE (kode_perusahaan = ? OR kode_perusahaan = "RSG" OR kode_perusahaan IS NULL OR ? = "ALL")';
+      const isBankFiltered = Boolean(kodeBank && kodeBank !== 'Semua' && kodeBank !== 'all');
+      const companyCond = '(kode_perusahaan = ? OR kode_perusahaan = "RSG" OR kode_perusahaan IS NULL OR ? = "ALL")';
+
+      // A. Hitung Saldo Awal sebelum tgl_awal
+      let saldoAwal = 0;
+      if (tglAwal) {
+        if (isBankFiltered) {
+          const [[saRow]] = await pool.query(`
+            SELECT COALESCE(SUM(
+              CASE
+                WHEN LOWER(jenis_mutasi) = 'masuk' AND kode_bank = ? THEN jumlah
+                WHEN LOWER(jenis_mutasi) = 'keluar' AND kode_bank = ? THEN -jumlah
+                WHEN LOWER(jenis_mutasi) = 'transfer' AND tujuan_bank = ? THEN jumlah
+                WHEN LOWER(jenis_mutasi) = 'transfer' AND kode_bank = ? THEN -jumlah
+                ELSE 0
+              END
+            ), 0) AS saldo_awal
+            FROM mutasi_kas
+            WHERE ${companyCond} AND tanggal < ?
+          `, [kodeBank, kodeBank, kodeBank, kodeBank, kodePerusahaan, kodePerusahaan, tglAwal]);
+          saldoAwal = Number(saRow?.saldo_awal || 0);
+        } else {
+          const [[saRow]] = await pool.query(`
+            SELECT COALESCE(SUM(
+              CASE
+                WHEN LOWER(jenis_mutasi) = 'masuk' THEN jumlah
+                WHEN LOWER(jenis_mutasi) = 'keluar' THEN -jumlah
+                ELSE 0
+              END
+            ), 0) AS saldo_awal
+            FROM mutasi_kas
+            WHERE ${companyCond} AND tanggal < ?
+          `, [kodePerusahaan, kodePerusahaan, tglAwal]);
+          saldoAwal = Number(saRow?.saldo_awal || 0);
+        }
+      }
+
+      // B. Filter Periode & Atribut
+      let whereSql = ` WHERE ${companyCond}`;
       const params = [kodePerusahaan, kodePerusahaan];
 
-      if (jenisMutasi && jenisMutasi !== 'semua') {
-        whereSql += ' AND jenis_mutasi = ?';
-        params.push(jenisMutasi.toLowerCase());
+      if (jenisMutasi && jenisMutasi !== 'semua' && jenisMutasi !== 'all') {
+        whereSql += ' AND LOWER(jenis_mutasi) = ?';
+        params.push(jenisMutasi);
       }
 
-      if (kodeBank && kodeBank !== 'Semua') {
-        whereSql += ' AND kode_bank = ?';
-        params.push(kodeBank);
+      if (isBankFiltered) {
+        whereSql += ' AND (kode_bank = ? OR tujuan_bank = ?)';
+        params.push(kodeBank, kodeBank);
       }
 
-      if (kategori && kategori !== 'Semua') {
+      if (kategori && kategori !== 'Semua' && kategori !== 'all') {
         whereSql += ' AND kategori = ?';
         params.push(kategori);
       }
@@ -287,45 +329,122 @@ export async function handleKeuanganRoutes(req, res, pathname, urlObj, { pool })
       }
 
       if (search) {
-        whereSql += ' AND (no_bukti LIKE ? OR keterangan LIKE ? OR kategori LIKE ? OR kode_bank LIKE ?)';
+        whereSql += ' AND (no_bukti LIKE ? OR keterangan LIKE ? OR kategori LIKE ? OR kode_bank LIKE ? OR tujuan_bank LIKE ?)';
         const q = `%${search}%`;
-        params.push(q, q, q, q);
+        params.push(q, q, q, q, q);
       }
 
-      // Count filtered total
-      const [[countRow]] = await pool.query(`SELECT COUNT(*) as total FROM mutasi_kas ${whereSql}`, params);
-      const totalFiltered = Number(countRow?.total || 0);
+      // C. Ambil seluruh transaksi terfilter urut kronologis ASC untuk menghitung Saldo Berjalan
+      const [ascRows] = await pool.query(
+        `SELECT * FROM mutasi_kas ${whereSql} ORDER BY tanggal ASC, id ASC`,
+        params
+      );
 
-      // Agregasi Total Masuk & Total Keluar ringkasan
-      const [[sumRow]] = await pool.query(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN jenis_mutasi = 'masuk' THEN jumlah ELSE 0 END), 0) as total_masuk,
-          COALESCE(SUM(CASE WHEN jenis_mutasi = 'keluar' THEN jumlah ELSE 0 END), 0) as total_keluar
-        FROM mutasi_kas
-        ${whereSql}
-      `, params);
+      let running = saldoAwal;
+      let totalMasuk = 0;
+      let countMasuk = 0;
+      let totalKeluar = 0;
+      let countKeluar = 0;
 
-      let sql = `SELECT * FROM mutasi_kas ${whereSql} ORDER BY tanggal DESC, id DESC`;
-      const queryParams = [...params];
-      if (isPaginated) {
-        sql += ' LIMIT ? OFFSET ?';
-        queryParams.push(limit, offset);
-      }
+      const enrichedAsc = (ascRows || []).map((row) => {
+        const jenis = String(row.jenis_mutasi || 'masuk').toLowerCase();
+        const nom = Number(row.jumlah || 0);
+        let delta = 0;
+        let displayDirection = jenis;
 
-      const [rows] = await pool.query(sql, queryParams);
+        if (jenis === 'transfer') {
+          if (isBankFiltered) {
+            if (String(row.tujuan_bank || '') === kodeBank && String(row.kode_bank || '') !== kodeBank) {
+              delta = nom;
+              displayDirection = 'masuk';
+              totalMasuk += nom;
+              countMasuk++;
+            } else if (String(row.kode_bank || '') === kodeBank && String(row.tujuan_bank || '') !== kodeBank) {
+              delta = -nom;
+              displayDirection = 'keluar';
+              totalKeluar += nom;
+              countKeluar++;
+            }
+          } else {
+            delta = 0;
+            displayDirection = 'transfer';
+          }
+        } else if (jenis === 'masuk') {
+          delta = nom;
+          displayDirection = 'masuk';
+          totalMasuk += nom;
+          countMasuk++;
+        } else if (jenis === 'keluar') {
+          delta = -nom;
+          displayDirection = 'keluar';
+          totalKeluar += nom;
+          countKeluar++;
+        }
+
+        running += delta;
+        return {
+          ...row,
+          jumlah: nom,
+          display_direction: displayDirection,
+          saldo_berjalan: running
+        };
+      });
+
+      // Balik ke terbaru di atas (DESC) lalu paginasi
+      const enrichedDesc = enrichedAsc.reverse();
+      const totalFiltered = enrichedDesc.length;
+      const pagedRows = isPaginated ? enrichedDesc.slice(offset, offset + limit) : enrichedDesc;
+
+      const arusKasBersih = totalMasuk - totalKeluar;
+      const saldoAkhir = saldoAwal + arusKasBersih;
+
+      // D. Ambil daftar akun unik (master_bank + mutasi_kas)
+      let accounts = [];
+      try {
+        const [bankMasterRows] = await pool.query(
+          `SELECT nama_bank, no_rekening, atas_nama FROM master_bank WHERE ${companyCond} ORDER BY id ASC`,
+          [kodePerusahaan, kodePerusahaan]
+        ).catch(() => [[]]);
+        const [usedBankRows] = await pool.query(
+          `SELECT DISTINCT kode_bank AS akun FROM mutasi_kas WHERE kode_bank IS NOT NULL AND kode_bank != ''
+           UNION
+           SELECT DISTINCT tujuan_bank AS akun FROM mutasi_kas WHERE tujuan_bank IS NOT NULL AND tujuan_bank != ''`
+        ).catch(() => [[]]);
+
+        const accountSet = new Set();
+        for (const u of (usedBankRows || [])) {
+          if (u.akun) accountSet.add(String(u.akun).trim());
+        }
+        for (const b of (bankMasterRows || [])) {
+          const label = b.no_rekening
+            ? `${b.nama_bank} (${b.no_rekening})${b.atas_nama ? ` - ${b.atas_nama}` : ''}`
+            : b.nama_bank;
+          if (label && !accountSet.has(label) && !accountSet.has(b.nama_bank)) {
+            accountSet.add(label);
+          }
+        }
+        accounts = Array.from(accountSet);
+      } catch (_) {}
+
       sendJson(res, 200, {
         status: 'success',
-        data: rows,
+        data: pagedRows,
+        accounts,
         pagination: {
           total: totalFiltered,
           page: isPaginated ? page : 1,
-          limit: isPaginated ? limit : rows.length,
-          total_pages: isPaginated ? Math.ceil(totalFiltered / limit) : 1
+          limit: isPaginated ? limit : pagedRows.length,
+          total_pages: isPaginated ? (Math.ceil(totalFiltered / limit) || 1) : 1
         },
         summary: {
           total_transaksi: totalFiltered,
-          total_masuk: Number(sumRow?.total_masuk || 0),
-          total_keluar: Number(sumRow?.total_keluar || 0)
+          saldo_awal: saldoAwal,
+          total_masuk: totalMasuk,
+          count_masuk: countMasuk,
+          total_keluar: totalKeluar,
+          count_keluar: countKeluar,
+          arus_kas_bersih: arusKasBersih,
+          saldo_akhir: saldoAkhir
         }
       });
       return true;
@@ -352,6 +471,7 @@ export async function handleKeuanganRoutes(req, res, pathname, urlObj, { pool })
         tanggal,
         no_bukti,
         kode_bank,
+        tujuan_bank,
         jumlah,
         keterangan,
         jenis_mutasi,
@@ -361,7 +481,8 @@ export async function handleKeuanganRoutes(req, res, pathname, urlObj, { pool })
       const company = kode_perusahaan || 'RSG';
       const tgl = tanggal || new Date().toISOString().slice(0, 10);
       const jenis = (jenis_mutasi || 'masuk').toLowerCase();
-      const bank = (kode_bank || 'KAS TUNAI').trim();
+      const bank = (kode_bank || 'KAS TUNAI').trim().slice(0, 50);
+      const tujuan = tujuan_bank ? String(tujuan_bank).trim().slice(0, 100) : null;
       const cat = (kategori || 'Umum').trim();
       const ket = (keterangan || '').trim();
       const nominal = Math.abs(Number(jumlah || 0));
@@ -369,7 +490,7 @@ export async function handleKeuanganRoutes(req, res, pathname, urlObj, { pool })
       // Auto generate no bukti if empty
       let bukti = (no_bukti || '').trim();
       if (!bukti) {
-        const prefix = jenis === 'masuk' ? 'BKM' : 'BKK';
+        const prefix = jenis === 'transfer' ? 'TRF' : (jenis === 'masuk' ? 'BKM' : 'BKK');
         const ymd = tgl.replace(/-/g, '');
         const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
         bukti = `${prefix}-${ymd}-${rand}`;
@@ -382,36 +503,108 @@ export async function handleKeuanganRoutes(req, res, pathname, urlObj, { pool })
             tanggal = ?,
             no_bukti = ?,
             kode_bank = ?,
+            tujuan_bank = COALESCE(?, tujuan_bank),
             jumlah = ?,
             keterangan = ?,
             jenis_mutasi = ?,
             kategori = ?
           WHERE id = ?`,
-          [company, tgl, bukti, bank, nominal, ket, jenis, cat, id]
+          [company, tgl, bukti, bank, tujuan, nominal, ket, jenis, cat, id]
         );
         sendJson(res, 200, {
           status: 'success',
           message: 'Data mutasi kas berhasil diperbarui',
           id: Number(id),
-          data: { id: Number(id), kode_perusahaan: company, tanggal: tgl, no_bukti: bukti, kode_bank: bank, jumlah: nominal, keterangan: ket, jenis_mutasi: jenis, kategori: cat }
+          data: { id: Number(id), kode_perusahaan: company, tanggal: tgl, no_bukti: bukti, kode_bank: bank, tujuan_bank: tujuan, jumlah: nominal, keterangan: ket, jenis_mutasi: jenis, kategori: cat }
         });
         return true;
       } else {
         const [result] = await pool.query(
-          `INSERT INTO mutasi_kas (kode_perusahaan, tanggal, no_bukti, kode_bank, jumlah, keterangan, jenis_mutasi, kategori)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [company, tgl, bukti, bank, nominal, ket, jenis, cat]
+          `INSERT INTO mutasi_kas (kode_perusahaan, tanggal, no_bukti, kode_bank, tujuan_bank, jumlah, keterangan, jenis_mutasi, kategori)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [company, tgl, bukti, bank, tujuan, nominal, ket, jenis, cat]
         );
         sendJson(res, 201, {
           status: 'success',
           message: 'Mutasi kas berhasil dicatat',
           id: result.insertId,
-          data: { id: result.insertId, kode_perusahaan: company, tanggal: tgl, no_bukti: bukti, kode_bank: bank, jumlah: nominal, keterangan: ket, jenis_mutasi: jenis, kategori: cat }
+          data: { id: result.insertId, kode_perusahaan: company, tanggal: tgl, no_bukti: bukti, kode_bank: bank, tujuan_bank: tujuan, jumlah: nominal, keterangan: ket, jenis_mutasi: jenis, kategori: cat }
         });
         return true;
       }
     } catch (err) {
       console.error('[Keuangan API POST Error]:', err.message);
+      sendJson(res, 500, { status: 'error', message: err.message });
+      return true;
+    }
+  }
+
+  // 2b. POST /api/keuangan/transfer (Transfer Dana Antar Akun Kas/Bank)
+  if (pathname === '/api/keuangan/transfer' && req.method === 'POST') {
+    try {
+      await ensureKeuanganTableOnce(pool).catch(() => {});
+      const body = await parseJsonBody(req);
+      if (!body) {
+        sendJson(res, 400, { status: 'error', message: 'Data tidak boleh kosong' });
+        return true;
+      }
+
+      const company = body.kode_perusahaan || 'RSG';
+      const tgl = body.tanggal || new Date().toISOString().slice(0, 10);
+      const dariAkun = String(body.dari_akun || '').trim();
+      const keAkun = String(body.ke_akun || '').trim();
+      const nominal = Math.abs(Number(body.jumlah || 0));
+
+      if (!dariAkun || !keAkun) {
+        sendJson(res, 400, { status: 'error', message: 'Akun asal dan akun tujuan wajib diisi' });
+        return true;
+      }
+      if (dariAkun.toLowerCase() === keAkun.toLowerCase()) {
+        sendJson(res, 400, { status: 'error', message: 'Akun asal dan akun tujuan tidak boleh sama' });
+        return true;
+      }
+      if (!nominal || nominal <= 0) {
+        sendJson(res, 400, { status: 'error', message: 'Nominal transfer harus lebih besar dari 0' });
+        return true;
+      }
+
+      let noBukti = String(body.no_bukti || '').trim();
+      if (!noBukti) {
+        const [[cntTrf]] = await pool.query("SELECT COUNT(*) as total FROM mutasi_kas WHERE no_bukti LIKE 'TRF-%'").catch(() => [[{ total: 0 }]]);
+        const nextNum = Number(cntTrf?.total || 0) + 1;
+        noBukti = `TRF-${String(nextNum).padStart(5, '0')}`;
+      }
+
+      const ket = String(body.keterangan || '').trim() || `Pindah dana dari ${dariAkun} ke ${keAkun}`;
+
+      const [result] = await pool.query(
+        `INSERT INTO mutasi_kas (
+          kode_perusahaan, tanggal, no_bukti, kode_bank, tujuan_bank,
+          jumlah, keterangan, jenis_mutasi, kategori
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'transfer', 'Transfer Internal')`,
+        [company, tgl, noBukti.slice(0, 60), dariAkun.slice(0, 50), keAkun.slice(0, 100), nominal, ket]
+      );
+
+      sendJson(res, 201, {
+        status: 'success',
+        message: 'Transfer dana internal berhasil dicatat',
+        id: result.insertId,
+        data: {
+          id: result.insertId,
+          kode_perusahaan: company,
+          tanggal: tgl,
+          no_bukti: noBukti,
+          kode_bank: dariAkun,
+          tujuan_bank: keAkun,
+          jumlah: nominal,
+          keterangan: ket,
+          jenis_mutasi: 'transfer',
+          kategori: 'Transfer Internal'
+        }
+      });
+      return true;
+    } catch (err) {
+      console.error('[Keuangan Transfer POST Error]:', err.message);
       sendJson(res, 500, { status: 'error', message: err.message });
       return true;
     }
