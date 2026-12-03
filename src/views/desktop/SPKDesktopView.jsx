@@ -1842,10 +1842,10 @@ export default function SPKView() {
       {/* MASTER CONTAINER CARD */}
       <div
         style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #cbd5e1",
-          borderRadius: "10px",
-          boxShadow: "0 2px 4px rgba(0, 0, 0, 0.04)",
+          backgroundColor: "var(--card-bg)",
+          border: "var(--card-border)",
+          borderRadius: "var(--card-radius)",
+          boxShadow: "var(--card-shadow)",
           padding: "10px 14px",
           boxSizing: "border-box",
         }}
@@ -2067,16 +2067,16 @@ export default function SPKView() {
         {/* FILTER CONTROLS BAR (SEPERTI PENJUALAN OFFLINE) */}
         <div
           style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #cbd5e1",
-            borderRadius: "8px",
+            backgroundColor: "var(--card-bg)",
+            border: "var(--card-border)",
+            borderRadius: "var(--card-radius)",
             padding: "8px 12px",
             marginBottom: "6px",
             display: "flex",
             alignItems: "center",
             gap: "8px",
             flexWrap: "wrap",
-            boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+            boxShadow: "var(--card-shadow)",
           }}
         >
           {/* Search input with icon */}
@@ -2233,11 +2233,11 @@ export default function SPKView() {
         {/* DATA TABLE (MATCHING PENJUALAN OFFLINE) */}
         <div
           style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #cbd5e1",
-            borderRadius: "8px",
+            backgroundColor: "var(--card-bg)",
+            border: "var(--card-border)",
+            borderRadius: "var(--card-radius)",
             overflow: "hidden",
-            boxShadow: "0 2px 6px rgba(15, 23, 42, 0.05)",
+            boxShadow: "var(--card-shadow)",
           }}
         >
           <div style={{ overflowX: "auto" }}>

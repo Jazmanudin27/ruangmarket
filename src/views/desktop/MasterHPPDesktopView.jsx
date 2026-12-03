@@ -231,10 +231,10 @@ export default function MasterHPPDesktopView() {
   return (
     <div style={{ width: '100%', maxWidth: '100%', padding: '8px 16px', boxSizing: 'border-box' }}>
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
-        boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
+        boxShadow: 'var(--card-shadow)',
         padding: '10px 14px',
         boxSizing: 'border-box'
       }}>
@@ -319,7 +319,7 @@ export default function MasterHPPDesktopView() {
           backgroundColor: '#f8fafc',
           padding: '6px 10px',
           borderRadius: '6px',
-          border: '1px solid #e2e8f0'
+          border: 'var(--card-border)'
         }}>
           <div style={{ position: 'relative', width: '260px' }}>
             <Search size={13} color="#94a3b8" style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)' }} />
@@ -351,7 +351,7 @@ export default function MasterHPPDesktopView() {
         {/* DATA TABLE */}
         <div style={{
           overflowX: 'auto',
-          border: '1px solid #cbd5e1',
+          border: 'var(--card-border)',
           borderRadius: '6px'
         }}>
           <table style={{
@@ -481,9 +481,9 @@ export default function MasterHPPDesktopView() {
                         <tr>
                           <td colSpan={8} style={{ padding: '8px 16px 12px 40px', backgroundColor: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
                             <div style={{
-                              border: '1px solid #cbd5e1',
+                              border: 'var(--card-border)',
                               borderRadius: '6px',
-                              backgroundColor: '#ffffff',
+                              backgroundColor: 'var(--card-bg)',
                               overflow: 'hidden'
                             }}>
                               <div style={{

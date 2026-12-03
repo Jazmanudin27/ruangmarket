@@ -52,7 +52,7 @@ export default function BlankTemplateView() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
         
         {/* FORM CONTAINER */}
-        <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '14px', padding: '24px' }}>
+        <div style={{ backgroundColor: 'var(--card-bg)', border: 'var(--card-border)', borderRadius: 'var(--card-radius)', boxShadow: 'var(--card-shadow)', padding: '24px' }}>
           <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '700', color: '#0f172a' }}>Form Contoh Input</h3>
           <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
@@ -94,7 +94,7 @@ export default function BlankTemplateView() {
         </div>
 
         {/* INFO CARD */}
-        <div style={{ backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '14px', padding: '24px' }}>
+        <div style={{ backgroundColor: 'var(--card-bg)', border: 'var(--card-border)', borderRadius: 'var(--card-radius)', boxShadow: 'var(--card-shadow)', padding: '24px' }}>
           <h3 style={{ margin: '0 0 12px 0', fontSize: '16px', fontWeight: '700', color: '#0f172a' }}>Tips Menambah Halaman Baru</h3>
           <div style={{ display: 'flex', gap: '12px', backgroundColor: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '10px', padding: '14px', marginBottom: '16px' }}>
             <AlertCircle size={20} style={{ color: '#0284c7', flexShrink: 0 }} />

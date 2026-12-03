@@ -2170,11 +2170,11 @@ export default function PenjualanOfflineView({ onNavigate }) {
       {/* MASTER CONTAINER CARD (MATCHING DATA PRODUK) */}
       <div
         style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #cbd5e1",
-          borderRadius: "10px",
+          backgroundColor: "var(--card-bg)",
+          border: "var(--card-border)",
+          borderRadius: "var(--card-radius)",
           padding: "12px 14px",
-          boxShadow: "0 2px 8px rgba(15, 23, 42, 0.05)",
+          boxShadow: "var(--card-shadow)",
         }}
       >
         {/* HEADER TITLE & ACTION BUTTONS (BERWARNA BLUE GRADIENT) */}
@@ -2419,16 +2419,16 @@ export default function PenjualanOfflineView({ onNavigate }) {
         {/* FILTER CONTROLS BAR (MEPET 5-6PX SEPERTI DATA PRODUK) */}
         <div
           style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #cbd5e1",
-            borderRadius: "8px",
+            backgroundColor: "var(--card-bg)",
+            border: "var(--card-border)",
+            borderRadius: "var(--card-radius)",
             padding: "8px 12px",
             marginBottom: "6px",
             display: "flex",
             alignItems: "center",
             gap: "8px",
             flexWrap: "wrap",
-            boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+            boxShadow: "var(--card-shadow)",
           }}
         >
           {/* Search input with icon */}
@@ -2560,11 +2560,11 @@ export default function PenjualanOfflineView({ onNavigate }) {
         {/* DATA TABLE (MATCHING DATA PRODUK) */}
         <div
           style={{
-            backgroundColor: "#ffffff",
-            border: "1px solid #cbd5e1",
-            borderRadius: "8px",
+            backgroundColor: "var(--card-bg)",
+            border: "var(--card-border)",
+            borderRadius: "var(--card-radius)",
             overflow: "hidden",
-            boxShadow: "0 2px 6px rgba(15, 23, 42, 0.05)",
+            boxShadow: "var(--card-shadow)",
           }}
         >
           <div style={{ overflowX: "auto" }}>

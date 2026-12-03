@@ -359,15 +359,15 @@ export default function SaldoMarketplaceDesktopView() {
       }}>
         {/* KPI Biru: Total Saldo Siap Ditarik */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: '2px solid #2563eb',
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '14px 18px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '12px',
-          boxShadow: '0 1px 4px rgba(37, 99, 235, 0.08)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#2563eb', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
@@ -385,15 +385,15 @@ export default function SaldoMarketplaceDesktopView() {
 
         {/* KPI Kuning: Total Saldo Tertahan */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: '2px solid #eab308',
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '14px 18px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '12px',
-          boxShadow: '0 1px 4px rgba(234, 179, 8, 0.08)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#d97706', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
@@ -411,15 +411,15 @@ export default function SaldoMarketplaceDesktopView() {
 
         {/* KPI Hijau: Estimasi Total Dana */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: '2px solid #16a34a',
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '14px 18px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '12px',
-          boxShadow: '0 1px 4px rgba(22, 163, 74, 0.08)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10.5px', fontWeight: '800', color: '#15803d', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
@@ -439,9 +439,10 @@ export default function SaldoMarketplaceDesktopView() {
       {/* 3. GRID KARTU TOKO (3 KOLOM) */}
       {isLoading ? (
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '12px',
-          border: '1px solid #e2e8f0',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
+          boxShadow: 'var(--card-shadow)',
           padding: '60px 20px',
           textAlign: 'center',
           color: '#64748b'
@@ -453,9 +454,10 @@ export default function SaldoMarketplaceDesktopView() {
         </div>
       ) : stores.length === 0 ? (
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '12px',
-          border: '1px solid #e2e8f0',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
+          boxShadow: 'var(--card-shadow)',
           padding: '50px 20px',
           textAlign: 'center',
           color: '#64748b'
@@ -480,14 +482,14 @@ export default function SaldoMarketplaceDesktopView() {
               <div
                 key={st.id || st.shop_id}
                 style={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '12px',
-                  border: '1px solid #e2e8f0',
+                  backgroundColor: 'var(--card-bg)',
+                  borderRadius: 'var(--card-radius)',
+                  border: 'var(--card-border)',
                   padding: '15px',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '12px',
-                  boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)'
+                  boxShadow: 'var(--card-shadow)'
                 }}
               >
                 {/* Header Kartu Toko */}

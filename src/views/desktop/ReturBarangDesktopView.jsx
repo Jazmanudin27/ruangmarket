@@ -652,16 +652,16 @@ export default function ReturBarangDesktopView() {
 
       {/* 3. FILTER CONTROLS BAR */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '8px 14px',
         marginBottom: '8px',
         display: 'flex',
         alignItems: 'center',
         gap: '10px',
         flexWrap: 'wrap',
-        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         {/* Search */}
         <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
@@ -772,11 +772,11 @@ export default function ReturBarangDesktopView() {
 
       {/* 4. DATA TABLE RETUR */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         overflow: 'hidden',
-        boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         <div style={{ overflowX: 'auto' }}>
           <table className="table-bordered-hover" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px', border: '1px solid #cbd5e1' }}>

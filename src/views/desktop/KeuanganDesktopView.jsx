@@ -738,15 +738,15 @@ export default function KeuanganDesktopView() {
       }}>
         {/* 1. SALDO AWAL */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: '1.5px solid #94a3b8',
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '12px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '8px',
-          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10px', fontWeight: '800', color: '#64748b', textTransform: 'uppercase' }}>
@@ -764,15 +764,15 @@ export default function KeuanganDesktopView() {
 
         {/* 2. TOTAL UANG MASUK */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: '1.5px solid #16a34a',
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '12px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '8px',
-          boxShadow: '0 1px 3px rgba(22, 163, 74, 0.06)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10px', fontWeight: '800', color: '#15803d', textTransform: 'uppercase' }}>
@@ -790,15 +790,15 @@ export default function KeuanganDesktopView() {
 
         {/* 3. TOTAL UANG KELUAR */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: '1.5px solid #dc2626',
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '12px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '8px',
-          boxShadow: '0 1px 3px rgba(220, 38, 38, 0.06)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10px', fontWeight: '800', color: '#b91c1c', textTransform: 'uppercase' }}>
@@ -816,15 +816,15 @@ export default function KeuanganDesktopView() {
 
         {/* 4. ARUS KAS BERSIH */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: `1.5px solid ${arusKas >= 0 ? '#16a34a' : '#dc2626'}`,
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '12px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '8px',
-          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10px', fontWeight: '800', color: arusKas >= 0 ? '#15803d' : '#b91c1c', textTransform: 'uppercase' }}>
@@ -842,15 +842,15 @@ export default function KeuanganDesktopView() {
 
         {/* 5. SALDO AKHIR PERIODE */}
         <div style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--card-bg)',
           border: '1.5px solid #2563eb',
-          borderRadius: '10px',
+          borderRadius: 'var(--card-radius)',
           padding: '12px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '8px',
-          boxShadow: '0 1px 3px rgba(37, 99, 235, 0.06)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           <div>
             <div style={{ fontSize: '10px', fontWeight: '800', color: '#1d4ed8', textTransform: 'uppercase' }}>
@@ -869,16 +869,16 @@ export default function KeuanganDesktopView() {
 
       {/* 3. BAR FILTER 1 BARIS BERLABEL */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '12px 14px',
         marginBottom: '12px',
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
         gap: '10px',
         alignItems: 'end',
-        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         <div>
           <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
@@ -1000,11 +1000,11 @@ export default function KeuanganDesktopView() {
 
       {/* 4. TABEL BUKU MUTASI KAS & KEUANGAN */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         overflow: 'hidden',
-        boxShadow: '0 1px 4px rgba(15, 23, 42, 0.05)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         {/* Table Card Header */}
         <div style={{

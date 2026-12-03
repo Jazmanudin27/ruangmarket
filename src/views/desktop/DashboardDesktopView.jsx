@@ -589,11 +589,11 @@ export default function DashboardDesktopView({ onNavigate }) {
 
       {/* 2. GRAFIK OMSET PENJUALAN & ANALYTICS CARD */}
       <div style={{
-        backgroundColor: '#ffffff',
-        borderRadius: '12px',
-        border: '1px solid #e2e8f0',
+        backgroundColor: 'var(--card-bg)',
+        borderRadius: 'var(--card-radius)',
+        border: 'var(--card-border)',
         padding: '18px 22px 22px',
-        boxShadow: '0 1px 4px rgba(15, 23, 42, 0.05)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         {/* Card Header & Filter Bar */}
         <div style={{
@@ -705,7 +705,7 @@ export default function DashboardDesktopView({ onNavigate }) {
             padding: '12px 16px',
             borderRadius: '8px',
             backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0'
+            border: 'var(--card-border)'
           }}>
             <div style={{
               width: '36px',
@@ -745,7 +745,7 @@ export default function DashboardDesktopView({ onNavigate }) {
             padding: '12px 16px',
             borderRadius: '8px',
             backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0'
+            border: 'var(--card-border)'
           }}>
             <div style={{
               width: '36px',
@@ -785,7 +785,7 @@ export default function DashboardDesktopView({ onNavigate }) {
             padding: '12px 16px',
             borderRadius: '8px',
             backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0'
+            border: 'var(--card-border)'
           }}>
             <div style={{
               width: '36px',

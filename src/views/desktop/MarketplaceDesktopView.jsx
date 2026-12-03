@@ -555,10 +555,10 @@ export default function MarketplaceView({ onBack, onNavigate }) {
       {/* VIEW MODE: CREATE (PERSIS SCREENSHOT USER) */}
       {viewMode === 'create' && (
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '10px',
-          border: '1px solid #e2e8f0',
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
+          boxShadow: 'var(--card-shadow)',
           overflow: 'hidden'
         }}>
           
@@ -609,19 +609,19 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     padding: '16px 20px',
-                    borderRadius: '8px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#ffffff',
+                    borderRadius: 'var(--card-radius)',
+                    border: 'var(--card-border)',
+                    backgroundColor: 'var(--card-bg)',
                     transition: 'all 0.15s ease',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.02)'
+                    boxShadow: 'var(--card-shadow)'
                   }}
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = '#cbd5e1';
-                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.04)';
+                    e.currentTarget.style.borderColor = '#94a3b8';
+                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.06)';
                   }}
                   onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = '#e2e8f0';
-                    e.currentTarget.style.boxShadow = '0 1px 2px rgba(0,0,0,0.02)';
+                    e.currentTarget.style.borderColor = 'var(--card-border-color)';
+                    e.currentTarget.style.boxShadow = 'var(--card-shadow)';
                   }}
                 >
                   
@@ -924,9 +924,9 @@ export default function MarketplaceView({ onBack, onNavigate }) {
 
             {/* 3. COMPACT FILTER TOOLBAR (6px SPACING SEPERTI DATA INDUK PRODUK) */}
             <div style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #cbd5e1',
+              backgroundColor: 'var(--card-bg)',
+              borderRadius: 'var(--card-radius)',
+              border: 'var(--card-border)',
               padding: '6px 12px',
               marginBottom: '6px',
               display: 'flex',
@@ -934,7 +934,7 @@ export default function MarketplaceView({ onBack, onNavigate }) {
               justifyContent: 'space-between',
               flexWrap: 'wrap',
               gap: '8px',
-              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)'
+              boxShadow: 'var(--card-shadow)'
             }}>
               
               {/* Left: Search input */}
@@ -1030,10 +1030,10 @@ export default function MarketplaceView({ onBack, onNavigate }) {
 
             {/* 4. TABLE SECTION (PERSIS TABEL DATA INDUK PRODUK) */}
             <div style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #cbd5e1',
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+              backgroundColor: 'var(--card-bg)',
+              borderRadius: 'var(--card-radius)',
+              border: 'var(--card-border)',
+              boxShadow: 'var(--card-shadow)',
               overflow: 'hidden'
             }}>
               

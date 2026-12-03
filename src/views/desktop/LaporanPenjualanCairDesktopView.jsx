@@ -409,9 +409,10 @@ export default function LaporanPenjualanCairDesktopView() {
       }}>
         {/* Card 1: Total Transaksi & Qty */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #cbd5e1',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
+          boxShadow: 'var(--card-shadow)',
           padding: '10px 14px',
           display: 'flex',
           alignItems: 'center',
@@ -449,9 +450,10 @@ export default function LaporanPenjualanCairDesktopView() {
 
         {/* Card 2: Omset Kotor & Potongan */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #cbd5e1',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
+          boxShadow: 'var(--card-shadow)',
           padding: '10px 14px',
           display: 'flex',
           alignItems: 'center',
@@ -486,9 +488,10 @@ export default function LaporanPenjualanCairDesktopView() {
 
         {/* Card 3: Dana Cair Bersih */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
           border: '1px solid #86efac',
+          boxShadow: 'var(--card-shadow)',
           padding: '10px 14px',
           display: 'flex',
           alignItems: 'center',
@@ -523,9 +526,10 @@ export default function LaporanPenjualanCairDesktopView() {
 
         {/* Card 4: Total HPP & Laba Bersih */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #cbd5e1',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
+          boxShadow: 'var(--card-shadow)',
           padding: '10px 14px',
           display: 'flex',
           alignItems: 'center',
@@ -561,15 +565,15 @@ export default function LaporanPenjualanCairDesktopView() {
 
       {/* 3. PILIHAN FORMAT LAPORAN & FILTER BAR */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '10px 12px',
         marginBottom: '10px',
         display: 'flex',
         flexDirection: 'column',
         gap: '10px',
-        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         {/* Baris Atas: Pilihan Format Laporan */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
@@ -861,11 +865,11 @@ export default function LaporanPenjualanCairDesktopView() {
 
       {/* 4. TABEL LAPORAN SESUAI FORMAT YANG DIPILIH */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         overflow: 'hidden',
-        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+        boxShadow: 'var(--card-shadow)',
         marginBottom: '12px'
       }}>
         <div style={{ overflowX: 'auto', width: '100%' }}>

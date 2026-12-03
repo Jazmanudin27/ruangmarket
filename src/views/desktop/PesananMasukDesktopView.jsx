@@ -1380,16 +1380,16 @@ export default function PesananMasukDesktopView({ onNavigate }) {
       {/* 3. FILTER CONTROLS BAR */}
       <div
         style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #cbd5e1",
-          borderRadius: "8px",
+          backgroundColor: "var(--card-bg)",
+          border: "var(--card-border)",
+          borderRadius: "var(--card-radius)",
           padding: "8px 14px",
           marginBottom: "8px",
           display: "flex",
           alignItems: "center",
           gap: "10px",
           flexWrap: "wrap",
-          boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+          boxShadow: "var(--card-shadow)",
         }}
       >
         {/* Search */}
@@ -1557,11 +1557,11 @@ export default function PesananMasukDesktopView({ onNavigate }) {
       {/* 4. DATA TABLE PESANAN (STRUKTUR KOLOM PERSIS DENGAN PERMINTAAN USER) */}
       <div
         style={{
-          backgroundColor: "#ffffff",
-          border: "1px solid #cbd5e1",
-          borderRadius: "8px",
+          backgroundColor: "var(--card-bg)",
+          border: "var(--card-border)",
+          borderRadius: "var(--card-radius)",
           overflow: "hidden",
-          boxShadow: "0 2px 6px rgba(15, 23, 42, 0.05)",
+          boxShadow: "var(--card-shadow)",
         }}
       >
         <div style={{ overflowX: "auto" }}>

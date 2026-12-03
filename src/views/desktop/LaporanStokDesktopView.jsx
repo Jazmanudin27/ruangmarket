@@ -415,11 +415,11 @@ export default function LaporanStokDesktopView() {
       }}>
         {/* Card 1: Stok Gudang Utama */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #cbd5e1',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
           padding: '10px 14px',
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+          boxShadow: 'var(--card-shadow)',
           display: 'flex',
           alignItems: 'center',
           gap: '12px'
@@ -456,11 +456,11 @@ export default function LaporanStokDesktopView() {
 
         {/* Card 2: Stok Titipan Barang */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #cbd5e1',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
           padding: '10px 14px',
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+          boxShadow: 'var(--card-shadow)',
           display: 'flex',
           alignItems: 'center',
           gap: '12px'
@@ -497,11 +497,11 @@ export default function LaporanStokDesktopView() {
 
         {/* Card 3: Total Jumlah Stok (Marketplace) */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
           border: '1px solid #86efac',
           padding: '10px 14px',
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+          boxShadow: 'var(--card-shadow)',
           display: 'flex',
           alignItems: 'center',
           gap: '12px'
@@ -538,11 +538,11 @@ export default function LaporanStokDesktopView() {
 
         {/* Card 4: Margin Gudang vs Titipan */}
         <div style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #cbd5e1',
+          backgroundColor: 'var(--card-bg)',
+          borderRadius: 'var(--card-radius)',
+          border: 'var(--card-border)',
           padding: '10px 14px',
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+          boxShadow: 'var(--card-shadow)',
           display: 'flex',
           alignItems: 'center',
           gap: '12px'
@@ -598,16 +598,16 @@ export default function LaporanStokDesktopView() {
 
       {/* 3. FILTER & TOOLBAR (SAMA PERSIS DENGAN MASTER PRODUK) */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '8px 12px',
         marginBottom: '10px',
         display: 'flex',
         alignItems: 'center',
         gap: '8px',
         flexWrap: 'wrap',
-        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         {/* Search input with icon */}
         <form onSubmit={handleSearchSubmit} style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
@@ -819,11 +819,11 @@ export default function LaporanStokDesktopView() {
 
       {/* 4. TABEL LAPORAN STOK BARANG */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         overflow: 'hidden',
-        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+        boxShadow: 'var(--card-shadow)',
         marginBottom: '10px'
       }}>
         <div style={{ overflowX: 'auto', width: '100%' }}>

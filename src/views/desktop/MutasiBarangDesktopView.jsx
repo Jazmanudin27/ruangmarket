@@ -515,11 +515,11 @@ export default function MutasiBarangDesktopView() {
       
       {/* MASTER CONTAINER CARD */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '12px 14px',
-        boxShadow: '0 2px 8px rgba(15, 23, 42, 0.05)'
+        boxShadow: 'var(--card-shadow)'
       }}>
 
         {/* 1. HEADER TITLE & ACTION BUTTONS (GAYA MASTER PRODUK BIRU GRADIENT) */}
@@ -617,9 +617,9 @@ export default function MutasiBarangDesktopView() {
         }}>
           {/* Card 1: Total Transaksi Mutasi */}
           <div style={{
-            backgroundColor: '#ffffff',
+            backgroundColor: 'var(--card-bg)',
             borderRadius: '7px',
-            border: '1px solid #cbd5e1',
+            border: 'var(--card-border)',
             padding: '8px 12px',
             display: 'flex',
             alignItems: 'center',
@@ -805,16 +805,16 @@ export default function MutasiBarangDesktopView() {
 
         {/* 4. FILTER CONTROLS BAR (SEARCH, KATEGORI, DATE, ENTRIES) */}
         <div style={{
-          backgroundColor: '#ffffff',
-          border: '1px solid #cbd5e1',
-          borderRadius: '8px',
+          backgroundColor: 'var(--card-bg)',
+          border: 'var(--card-border)',
+          borderRadius: 'var(--card-radius)',
           padding: '8px 12px',
           marginBottom: '6px',
           display: 'flex',
           alignItems: 'center',
           gap: '8px',
           flexWrap: 'wrap',
-          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+          boxShadow: 'var(--card-shadow)'
         }}>
           {/* Search input with icon */}
           <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
@@ -924,10 +924,10 @@ export default function MutasiBarangDesktopView() {
 
         {/* 5. MAIN DATA TABLE (GAYA MASTER PRODUK) */}
         <div style={{
-          border: '1px solid #cbd5e1',
+          border: 'var(--card-border)',
           borderRadius: '8px',
           overflowX: 'auto',
-          backgroundColor: '#ffffff'
+          backgroundColor: 'var(--card-bg)'
         }}>
           <table style={{
             width: '100%',

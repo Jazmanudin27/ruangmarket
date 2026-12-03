@@ -2314,11 +2314,11 @@ export default function ProdukView() {
       
       {/* MASTER CONTAINER CARD */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '12px 14px',
-        boxShadow: '0 2px 8px rgba(15, 23, 42, 0.05)'
+        boxShadow: 'var(--card-shadow)'
       }}>
 
         {/* HEADER TITLE & ACTION BUTTONS (BERWARNA BLUE GRADIENT) */}
@@ -2684,16 +2684,16 @@ export default function ProdukView() {
 
       {/* FILTER CONTROLS BAR (MEPET 5-6PX) */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '8px 12px',
         marginBottom: '6px',
         display: 'flex',
         alignItems: 'center',
         gap: '8px',
         flexWrap: 'wrap',
-        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         
         {/* Search input with icon */}
@@ -3030,11 +3030,11 @@ export default function ProdukView() {
 
       {/* DATA TABLE (MATCHING HEADER WIDTH & SIDE-TO-SIDE 16PX) */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '8px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         overflow: 'hidden',
-        boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)'
+        boxShadow: 'var(--card-shadow)'
       }}>
         <div style={{ overflowX: 'auto' }}>
           <table className="table-bordered-hover" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px', border: '1px solid #cbd5e1' }}>

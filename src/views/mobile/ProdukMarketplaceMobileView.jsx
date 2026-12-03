@@ -265,7 +265,7 @@ export default function ProdukMarketplaceMobileView({ onNavigate }) {
       {/* 4. MOBILE CARD LIST (RESPONSIF & RINGAN) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {paginatedItems.length === 0 ? (
-          <div style={{ padding: '40px 16px', textAlign: 'center', backgroundColor: '#ffffff', borderRadius: '10px', border: '1px solid #e2e8f0', color: '#94a3b8' }}>
+          <div style={{ padding: '40px 16px', textAlign: 'center', backgroundColor: 'var(--card-bg)', borderRadius: 'var(--card-radius)', border: 'var(--card-border)', boxShadow: 'var(--card-shadow)', color: '#94a3b8' }}>
             <Package size={36} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
             <div style={{ fontWeight: '700', color: '#64748b', fontSize: '13px' }}>Tidak ada produk ditemukan</div>
           </div>
@@ -278,11 +278,11 @@ export default function ProdukMarketplaceMobileView({ onNavigate }) {
               <div
                 key={item.id}
                 style={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '10px',
-                  border: '1px solid #e2e8f0',
+                  backgroundColor: 'var(--card-bg)',
+                  borderRadius: 'var(--card-radius)',
+                  border: 'var(--card-border)',
                   padding: '12px',
-                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)'
+                  boxShadow: 'var(--card-shadow)'
                 }}
               >
                 {/* Header Card: Nama Toko + Status Mapping */}

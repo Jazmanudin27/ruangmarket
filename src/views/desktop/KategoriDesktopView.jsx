@@ -148,10 +148,10 @@ export default function KategoriView() {
       
       {/* MASTER CONTAINER CARD */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
-        boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
+        boxShadow: 'var(--card-shadow)',
         padding: '10px 14px',
         boxSizing: 'border-box'
       }}>
@@ -248,10 +248,10 @@ export default function KategoriView() {
 
         {/* DATA TABLE */}
         <div style={{
-          border: '1px solid #cbd5e1',
+          border: 'var(--card-border)',
           borderRadius: '8px',
           overflow: 'hidden',
-          backgroundColor: '#ffffff'
+          backgroundColor: 'var(--card-bg)'
         }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
             <thead>

@@ -205,10 +205,10 @@ export default function TahapanSPKDesktopView() {
   return (
     <div style={{ width: '100%', maxWidth: '100%', padding: '8px 16px', boxSizing: 'border-box' }}>
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
-        boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
+        boxShadow: 'var(--card-shadow)',
         padding: '10px 14px',
         boxSizing: 'border-box'
       }}>
@@ -292,7 +292,7 @@ export default function TahapanSPKDesktopView() {
           backgroundColor: '#f8fafc',
           padding: '6px 10px',
           borderRadius: '6px',
-          border: '1px solid #e2e8f0'
+          border: 'var(--card-border)'
         }}>
           {/* Search Box */}
           <div style={{ position: 'relative', width: '220px' }}>
@@ -348,7 +348,7 @@ export default function TahapanSPKDesktopView() {
         {/* DATA TABLE */}
         <div style={{
           overflowX: 'auto',
-          border: '1px solid #cbd5e1',
+          border: 'var(--card-border)',
           borderRadius: '6px'
         }}>
           <table style={{

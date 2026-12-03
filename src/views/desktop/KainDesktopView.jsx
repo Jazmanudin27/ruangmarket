@@ -190,11 +190,11 @@ export default function KainDesktopView() {
       
       {/* MASTER CONTAINER CARD */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
         padding: '12px 14px',
-        boxShadow: '0 2px 8px rgba(15, 23, 42, 0.05)',
+        boxShadow: 'var(--card-shadow)',
         boxSizing: 'border-box'
       }}>
         
@@ -304,7 +304,7 @@ export default function KainDesktopView() {
         }}>
           <div style={{
             backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0',
+            border: 'var(--card-border)',
             borderRadius: '6px',
             padding: '6px 12px',
             display: 'flex',
@@ -398,10 +398,10 @@ export default function KainDesktopView() {
 
         {/* DATA TABLE (IDENTIK DENGAN KATEGORI & PRODUK MASTER) */}
         <div style={{
-          border: '1px solid #cbd5e1',
+          border: 'var(--card-border)',
           borderRadius: '8px',
           overflow: 'hidden',
-          backgroundColor: '#ffffff'
+          backgroundColor: 'var(--card-bg)'
         }}>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>

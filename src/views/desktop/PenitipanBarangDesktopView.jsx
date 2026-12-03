@@ -1110,10 +1110,10 @@ export default function PenitipanBarangDesktopView() {
       
       {/* 1. HEADER CARD DENGAN METRIK UTAMA */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
-        boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
+        boxShadow: 'var(--card-shadow)',
         padding: '12px 16px',
         marginBottom: '10px'
       }}>
@@ -1315,7 +1315,7 @@ export default function PenitipanBarangDesktopView() {
           {/* Card 1: Total Mitra & Produk */}
           <div style={{
             backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0',
+            border: 'var(--card-border)',
             borderRadius: '8px',
             padding: '10px 14px',
             display: 'flex',
@@ -1499,10 +1499,10 @@ export default function PenitipanBarangDesktopView() {
       {/* =================================================================== */}
       {!selectedMitra && (
         <div style={{
-          backgroundColor: '#ffffff',
-          border: '1px solid #cbd5e1',
-          borderRadius: '10px',
-          boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+          backgroundColor: 'var(--card-bg)',
+          border: 'var(--card-border)',
+          borderRadius: 'var(--card-radius)',
+          boxShadow: 'var(--card-shadow)',
           padding: '12px 16px'
         }}>
           {/* Toolbar Level 1 */}
@@ -1629,10 +1629,10 @@ export default function PenitipanBarangDesktopView() {
           {/* TABEL MASTER PRODUK STYLE: DAFTAR MITRA */}
           <div style={{
             overflowX: 'auto',
-            backgroundColor: '#ffffff',
-            borderRadius: '8px',
-            border: '1px solid #cbd5e1',
-            boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)'
+            backgroundColor: 'var(--card-bg)',
+            borderRadius: 'var(--card-radius)',
+            border: 'var(--card-border)',
+            boxShadow: 'var(--card-shadow)'
           }}>
             <table
               className="table-bordered-hover"
@@ -1975,16 +1975,16 @@ export default function PenitipanBarangDesktopView() {
       {/* =================================================================== */}
       {selectedMitra && (
         <div style={{
-          backgroundColor: '#ffffff',
-          border: '1px solid #cbd5e1',
-          borderRadius: '10px',
-          boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+          backgroundColor: 'var(--card-bg)',
+          border: 'var(--card-border)',
+          borderRadius: 'var(--card-radius)',
+          boxShadow: 'var(--card-shadow)',
           padding: '14px 16px'
         }}>
           {/* Banner Profil Mitra Terpilih */}
           <div style={{
             backgroundColor: '#f8fafc',
-            border: '1px solid #cbd5e1',
+            border: 'var(--card-border)',
             borderRadius: '8px',
             padding: '12px 16px',
             marginBottom: '12px',
@@ -2216,10 +2216,10 @@ export default function PenitipanBarangDesktopView() {
             <div>
               <div style={{
                 overflowX: 'auto',
-                backgroundColor: '#ffffff',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)'
+                backgroundColor: 'var(--card-bg)',
+                borderRadius: 'var(--card-radius)',
+                border: 'var(--card-border)',
+                boxShadow: 'var(--card-shadow)'
               }}>
                 <table
                   className="table-bordered-hover"
@@ -2583,10 +2583,10 @@ export default function PenitipanBarangDesktopView() {
             <div>
               <div style={{
                 overflowX: 'auto',
-                backgroundColor: '#ffffff',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                boxShadow: '0 2px 6px rgba(15, 23, 42, 0.05)'
+                backgroundColor: 'var(--card-bg)',
+                borderRadius: 'var(--card-radius)',
+                border: 'var(--card-border)',
+                boxShadow: 'var(--card-shadow)'
               }}>
                 <table
                   className="table-bordered-hover"

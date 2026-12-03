@@ -133,10 +133,10 @@ export default function KaryawanView() {
       
       {/* MASTER CONTAINER CARD */}
       <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '10px',
-        boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+        backgroundColor: 'var(--card-bg)',
+        border: 'var(--card-border)',
+        borderRadius: 'var(--card-radius)',
+        boxShadow: 'var(--card-shadow)',
         padding: '10px 14px',
         boxSizing: 'border-box'
       }}>
@@ -272,10 +272,10 @@ export default function KaryawanView() {
 
         {/* DATA TABLE (8 KOLOM SESUAI REQUEST) */}
         <div style={{
-          border: '1px solid #cbd5e1',
+          border: 'var(--card-border)',
           borderRadius: '8px',
           overflowX: 'auto',
-          backgroundColor: '#ffffff'
+          backgroundColor: 'var(--card-bg)'
         }}>
           <table style={{ width: '100%', minWidth: '980px', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
             <thead>

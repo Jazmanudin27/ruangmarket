@@ -209,8 +209,10 @@ export default function MarketplaceMobileView({ onNavigate }) {
             style={{
               padding: "40px 16px",
               textAlign: "center",
-              backgroundColor: "#ffffff",
-              borderRadius: "10px",
+              backgroundColor: "var(--card-bg)",
+              borderRadius: "var(--card-radius)",
+              border: "var(--card-border)",
+              boxShadow: "var(--card-shadow)",
               color: "#94a3b8",
             }}
           >
@@ -228,11 +230,11 @@ export default function MarketplaceMobileView({ onNavigate }) {
             <div
               key={item.id}
               style={{
-                backgroundColor: "#ffffff",
-                borderRadius: "10px",
-                border: "1px solid #e2e8f0",
+                backgroundColor: "var(--card-bg)",
+                borderRadius: "var(--card-radius)",
+                border: "var(--card-border)",
                 padding: "12px",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
+                boxShadow: "var(--card-shadow)",
               }}
             >
               {/* Channel badge + status */}

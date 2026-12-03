@@ -113,16 +113,16 @@
 
 /* ---------- FILTER BAR ---------- */
 .pm-filterbar {
-  background-color: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  background-color: var(--card-bg, #ffffff);
+  border: var(--card-border, 1px solid #cbd5e1);
+  border-radius: var(--card-radius, 10px);
   padding: 8px 12px;
   margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--card-shadow, 0 1px 4px rgba(15, 23, 42, 0.06));
 }
 
 .pm-search {
@@ -201,11 +201,11 @@
 
 /* ---------- TABLE ---------- */
 .pm-table-card {
-  background-color: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  background-color: var(--card-bg, #ffffff);
+  border: var(--card-border, 1px solid #cbd5e1);
+  border-radius: var(--card-radius, 10px);
   overflow: hidden;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--card-shadow, 0 1px 4px rgba(15, 23, 42, 0.06));
 }
 
 .pm-table-scroll {
