@@ -20,7 +20,12 @@ import {
   FileText,
   Settings,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Calendar,
+  Hash,
+  Tag,
+  AlignLeft,
+  CheckCircle2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { showConfirm, toastSuccess, toastError } from '../../utils/alert.util';
@@ -37,6 +42,19 @@ function formatRupiah(val) {
 
 function formatNominalPlain(val) {
   return Number(val || 0).toLocaleString('id-ID');
+}
+
+function parseInputRibuan(val) {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const num = parseInt(digits, 10);
+  return num > 0 ? String(num) : '';
+}
+
+function formatInputRibuan(val) {
+  const clean = parseInputRibuan(val);
+  if (!clean) return '';
+  return Number(clean).toLocaleString('id-ID');
 }
 
 function formatDateSlash(isoDate) {
@@ -276,13 +294,14 @@ export default function KeuanganDesktopView() {
   };
 
   const handleOpenEdit = (item) => {
+    const cleanNominal = item.jumlah ? String(Math.round(Number(item.jumlah))) : '';
     if (String(item.jenis_mutasi || '').toLowerCase() === 'transfer') {
       setTransferForm({
         tanggal: item.tanggal ? String(item.tanggal).slice(0, 10) : getTodayIso(),
         no_bukti: item.no_bukti || '',
         dari_akun: item.kode_bank || '',
         ke_akun: item.tujuan_bank || '',
-        jumlah: item.jumlah || '',
+        jumlah: cleanNominal,
         keterangan: item.keterangan || ''
       });
       setEditingId(item.id);
@@ -294,7 +313,7 @@ export default function KeuanganDesktopView() {
       tanggal: item.tanggal ? String(item.tanggal).slice(0, 10) : getTodayIso(),
       no_bukti: item.no_bukti || '',
       kode_bank: item.kode_bank || 'KAS TUNAI',
-      jumlah: item.jumlah || '',
+      jumlah: cleanNominal,
       keterangan: item.keterangan || '',
       jenis_mutasi: (item.jenis_mutasi || 'masuk').toLowerCase(),
       kategori: item.kategori || 'Umum'
@@ -1308,192 +1327,495 @@ export default function KeuanganDesktopView() {
       {/* ============================================================
           MODAL 1: INPUT / EDIT PEMASUKAN & PENGELUARAN
           ============================================================ */}
-      {isFormModalOpen && (
-        <div
-          onClick={() => setIsFormModalOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            backdropFilter: 'blur(3px)',
-            zIndex: 2500,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px'
-          }}
-        >
+      {isFormModalOpen && (() => {
+        const isKeluar = formData.jenis_mutasi === 'keluar';
+        const accentColor = isKeluar ? '#dc2626' : '#16a34a';
+        const accentSoftBg = isKeluar ? '#fef2f2' : '#f0fdf4';
+        const accentSoftBorder = isKeluar ? '#fecaca' : '#bbf7d0';
+        const accentTextDark = isKeluar ? '#991b1b' : '#166534';
+        const headerGradient = isKeluar
+          ? 'linear-gradient(135deg, #b91c1c 0%, #dc2626 55%, #ef4444 100%)'
+          : 'linear-gradient(135deg, #15803d 0%, #16a34a 55%, #10b981 100%)';
+
+        const switchJenis = (nextJenis) => {
+          const matchingCat = kategoriList.find(k => k.jenis_mutasi === nextJenis || k.jenis_mutasi === 'semua');
+          setFormData(prev => ({
+            ...prev,
+            jenis_mutasi: nextJenis,
+            no_bukti: editingId ? prev.no_bukti : generateNoBukti(nextJenis, prev.tanggal),
+            kategori: matchingCat?.nama_kategori || prev.kategori
+          }));
+        };
+
+        const addPresetNominal = (delta) => {
+          const current = Number(parseInputRibuan(formData.jumlah) || 0);
+          setFormData(prev => ({ ...prev, jumlah: String(current + delta) }));
+        };
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
+            onClick={() => setIsFormModalOpen(false)}
             style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '10px',
-              width: '100%',
-              maxWidth: '520px',
-              overflow: 'hidden',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
-              border: '1px solid #cbd5e1'
-            }}
-          >
-            <div style={{
-              padding: '12px 16px',
-              backgroundColor: formData.jenis_mutasi === 'keluar' ? '#dc2626' : '#16a34a',
-              color: '#ffffff',
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.68)',
+              backdropFilter: 'blur(5px)',
+              zIndex: 2500,
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <span style={{ fontSize: '14px', fontWeight: '800' }}>
-                {editingId
-                  ? 'Edit Transaksi Keuangan'
-                  : (formData.jenis_mutasi === 'keluar' ? 'Input Pengeluaran Kas' : 'Input Pemasukan Kas')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsFormModalOpen(false)}
-                style={{ background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: '5px', color: '#ffffff', width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitForm} style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '11px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Jenis Mutasi</label>
-                  <select
-                    value={formData.jenis_mutasi}
-                    onChange={(e) => setFormData(prev => ({
-                      ...prev,
-                      jenis_mutasi: e.target.value,
-                      no_bukti: editingId ? prev.no_bukti : generateNoBukti(e.target.value, prev.tanggal)
-                    }))}
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                  >
-                    <option value="masuk">Pemasukan (+)</option>
-                    <option value="keluar">Pengeluaran (-)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Tanggal</label>
-                  <input
-                    type="date"
-                    required
-                    value={formData.tanggal}
-                    onChange={(e) => setFormData({ ...formData, tanggal: e.target.value })}
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>No. Bukti</label>
-                  <input
-                    type="text"
-                    value={formData.no_bukti}
-                    onChange={(e) => setFormData({ ...formData, no_bukti: e.target.value })}
-                    placeholder="Otomatis jika kosong"
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', fontFamily: 'monospace', boxSizing: 'border-box' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Akun Kas / Bank</label>
-                  <select
-                    value={formData.kode_bank}
-                    onChange={(e) => setFormData({ ...formData, kode_bank: e.target.value })}
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                  >
-                    {bankList.map((b, i) => (
-                      <option key={i} value={b}>{b}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '3px' }}>
-                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#334155' }}>Kategori</label>
-                    <button
-                      type="button"
-                      onClick={() => setIsKategoriModalOpen(true)}
-                      style={{ fontSize: '10px', fontWeight: '700', color: '#0284c7', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-                    >
-                      Kelola
-                    </button>
+              justifyContent: 'center',
+              padding: '16px'
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: '#ffffff',
+                borderRadius: '16px',
+                width: '100%',
+                maxWidth: '580px',
+                maxHeight: '92vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                boxShadow: '0 25px 60px -12px rgba(15, 23, 42, 0.35)',
+                border: '1px solid rgba(226, 232, 240, 0.9)'
+              }}
+            >
+              {/* Header Gradient Modern */}
+              <div style={{
+                padding: '15px 20px',
+                background: headerGradient,
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexShrink: 0
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '11px',
+                    backgroundColor: 'rgba(255,255,255,0.2)',
+                    border: '1px solid rgba(255,255,255,0.28)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}>
+                    {isKeluar ? <ArrowUpRight size={20} /> : <ArrowDownLeft size={20} />}
                   </div>
-                  <select
-                    value={formData.kategori}
-                    onChange={(e) => setFormData({ ...formData, kategori: e.target.value })}
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                  >
-                    {kategoriList.map((k, i) => (
-                      <option key={k.id || i} value={k.nama_kategori}>{k.nama_kategori}</option>
-                    ))}
-                  </select>
+                  <div>
+                    <div style={{ fontSize: '15px', fontWeight: '800', letterSpacing: '-0.01em' }}>
+                      {editingId
+                        ? 'Edit Transaksi Keuangan'
+                        : (isKeluar ? 'Input Pengeluaran Kas' : 'Input Pemasukan Kas')}
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: 'rgba(255,255,255,0.88)', marginTop: '1px' }}>
+                      {isKeluar
+                        ? 'Catat beban operasional, pembelian bahan, atau biaya lainnya'
+                        : 'Catat pemasukan kas, penjualan, atau tambahan modal usaha'}
+                    </div>
+                  </div>
                 </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Nominal (Rp)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={formData.jumlah}
-                    onChange={(e) => setFormData({ ...formData, jumlah: e.target.value })}
-                    placeholder="0"
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '800', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Keterangan</label>
-                <textarea
-                  rows={3}
-                  value={formData.keterangan}
-                  onChange={(e) => setFormData({ ...formData, keterangan: e.target.value })}
-                  placeholder="Catatan detail transaksi..."
-                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', resize: 'vertical', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '6px', borderTop: '1px solid #e2e8f0' }}>
                 <button
                   type="button"
                   onClick={() => setIsFormModalOpen(false)}
-                  style={{ height: '32px', padding: '0 14px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#475569', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
                   style={{
-                    height: '32px',
-                    padding: '0 16px',
-                    borderRadius: '6px',
-                    border: 'none',
-                    backgroundColor: formData.jenis_mutasi === 'keluar' ? '#dc2626' : '#16a34a',
+                    background: 'rgba(255,255,255,0.18)',
+                    border: '1px solid rgba(255,255,255,0.25)',
+                    borderRadius: '9px',
                     color: '#ffffff',
-                    fontWeight: '800',
-                    fontSize: '12px',
-                    display: 'inline-flex',
+                    width: '32px',
+                    height: '32px',
+                    display: 'flex',
                     alignItems: 'center',
-                    gap: '5px',
+                    justifyContent: 'center',
                     cursor: 'pointer'
                   }}
                 >
-                  <Save size={13} />
-                  <span>Simpan Transaksi</span>
+                  <X size={16} />
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleSubmitForm} style={{ padding: '18px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {/* Segmented Toggle Jenis Mutasi */}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '8px',
+                  padding: '4px',
+                  backgroundColor: '#f1f5f9',
+                  borderRadius: '11px',
+                  border: '1px solid #e2e8f0'
+                }}>
+                  <button
+                    type="button"
+                    onClick={() => switchJenis('masuk')}
+                    style={{
+                      height: '38px',
+                      borderRadius: '8px',
+                      border: !isKeluar ? '1px solid #bbf7d0' : '1px solid transparent',
+                      backgroundColor: !isKeluar ? '#ffffff' : 'transparent',
+                      color: !isKeluar ? '#15803d' : '#64748b',
+                      fontSize: '12.5px',
+                      fontWeight: '800',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '7px',
+                      cursor: 'pointer',
+                      boxShadow: !isKeluar ? '0 2px 6px rgba(22, 163, 74, 0.12)' : 'none',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <ArrowDownLeft size={15} />
+                    <span>Pemasukan (+)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchJenis('keluar')}
+                    style={{
+                      height: '38px',
+                      borderRadius: '8px',
+                      border: isKeluar ? '1px solid #fecaca' : '1px solid transparent',
+                      backgroundColor: isKeluar ? '#ffffff' : 'transparent',
+                      color: isKeluar ? '#dc2626' : '#64748b',
+                      fontSize: '12.5px',
+                      fontWeight: '800',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '7px',
+                      cursor: 'pointer',
+                      boxShadow: isKeluar ? '0 2px 6px rgba(220, 38, 38, 0.12)' : 'none',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <ArrowUpRight size={15} />
+                    <span>Pengeluaran (-)</span>
+                  </button>
+                </div>
+
+                {/* Hero Nominal Card + Quick Presets */}
+                <div style={{
+                  backgroundColor: accentSoftBg,
+                  border: `1.5px solid ${accentSoftBorder}`,
+                  borderRadius: '12px',
+                  padding: '12px 14px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: '800', color: accentTextDark, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      Nominal Transaksi
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: '700', color: accentTextDark, opacity: 0.85 }}>
+                      {isKeluar ? 'Mengurangi Saldo Kas' : 'Menambah Saldo Kas'}
+                    </span>
+                  </div>
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    backgroundColor: '#ffffff',
+                    borderRadius: '10px',
+                    border: `1px solid ${accentSoftBorder}`,
+                    padding: '6px 12px',
+                    boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.04)'
+                  }}>
+                    <span style={{ fontSize: '18px', fontWeight: '900', color: accentColor }}>Rp</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={formatInputRibuan(formData.jumlah)}
+                      onChange={(e) => setFormData({ ...formData, jumlah: parseInputRibuan(e.target.value) })}
+                      placeholder="0"
+                      style={{
+                        flex: 1,
+                        border: 'none',
+                        outline: 'none',
+                        fontSize: '25px',
+                        fontWeight: '900',
+                        color: accentTextDark,
+                        backgroundColor: 'transparent',
+                        letterSpacing: '-0.02em',
+                        width: '100%'
+                      }}
+                    />
+                  </div>
+                  {/* Quick Nominal Chips */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                    {[
+                      { label: '+50rb', val: 50000 },
+                      { label: '+100rb', val: 100000 },
+                      { label: '+500rb', val: 500000 },
+                      { label: '+1jt', val: 1000000 }
+                    ].map((chip) => (
+                      <button
+                        key={chip.val}
+                        type="button"
+                        onClick={() => addPresetNominal(chip.val)}
+                        style={{
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          border: `1px solid ${accentSoftBorder}`,
+                          backgroundColor: '#ffffff',
+                          color: accentTextDark,
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                    {formData.jumlah && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, jumlah: '' })}
+                        style={{
+                          marginLeft: 'auto',
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: '#ffffff',
+                          color: '#64748b',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Grid Tanggal & No Bukti */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '5px' }}>
+                      <Calendar size={12} color="#64748b" />
+                      <span>Tanggal Transaksi</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.tanggal}
+                      onChange={(e) => setFormData({ ...formData, tanggal: e.target.value })}
+                      style={{
+                        width: '100%',
+                        height: '38px',
+                        padding: '0 10px',
+                        borderRadius: '9px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#f8fafc',
+                        fontSize: '12.5px',
+                        fontWeight: '600',
+                        color: '#0f172a',
+                        boxSizing: 'border-box'
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '5px' }}>
+                      <Hash size={12} color="#64748b" />
+                      <span>No. Bukti</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.no_bukti}
+                      onChange={(e) => setFormData({ ...formData, no_bukti: e.target.value })}
+                      placeholder="Otomatis jika kosong"
+                      style={{
+                        width: '100%',
+                        height: '38px',
+                        padding: '0 10px',
+                        borderRadius: '9px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#f8fafc',
+                        fontSize: '12px',
+                        fontWeight: '700',
+                        fontFamily: 'monospace',
+                        color: '#1e293b',
+                        boxSizing: 'border-box'
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Grid Akun Kas/Bank & Kategori */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '5px' }}>
+                      <Landmark size={12} color="#64748b" />
+                      <span>Akun Kas / Bank</span>
+                    </label>
+                    <select
+                      value={formData.kode_bank}
+                      onChange={(e) => setFormData({ ...formData, kode_bank: e.target.value })}
+                      style={{
+                        width: '100%',
+                        height: '38px',
+                        padding: '0 10px',
+                        borderRadius: '9px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#f8fafc',
+                        fontSize: '12.5px',
+                        fontWeight: '600',
+                        color: '#0f172a'
+                      }}
+                    >
+                      {bankList.map((b, i) => (
+                        <option key={i} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569' }}>
+                        <Tag size={12} color="#64748b" />
+                        <span>Kategori</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setIsKategoriModalOpen(true)}
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: '700',
+                          color: '#0284c7',
+                          backgroundColor: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          borderRadius: '999px',
+                          cursor: 'pointer',
+                          padding: '1px 8px'
+                        }}
+                      >
+                        + Kelola
+                      </button>
+                    </div>
+                    <select
+                      value={formData.kategori}
+                      onChange={(e) => setFormData({ ...formData, kategori: e.target.value })}
+                      style={{
+                        width: '100%',
+                        height: '38px',
+                        padding: '0 10px',
+                        borderRadius: '9px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#f8fafc',
+                        fontSize: '12.5px',
+                        fontWeight: '600',
+                        color: '#0f172a'
+                      }}
+                    >
+                      {kategoriList.map((k, i) => (
+                        <option key={k.id || i} value={k.nama_kategori}>{k.nama_kategori}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Keterangan */}
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '5px' }}>
+                    <AlignLeft size={12} color="#64748b" />
+                    <span>Keterangan / Catatan</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formData.keterangan}
+                    onChange={(e) => setFormData({ ...formData, keterangan: e.target.value })}
+                    placeholder="Contoh: Pembelian kain seragam / Tambahan modal kas..."
+                    style={{
+                      width: '100%',
+                      padding: '9px 11px',
+                      borderRadius: '9px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#f8fafc',
+                      fontSize: '12.5px',
+                      color: '#0f172a',
+                      resize: 'vertical',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+
+                {/* Live Summary Bar */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: '#f8fafc',
+                  border: '1px dashed #cbd5e1',
+                  fontSize: '11.5px',
+                  color: '#475569'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <CheckCircle2 size={14} color={accentColor} />
+                    <span>
+                      <b>{formData.kode_bank || '-'}</b> • {formData.kategori || 'Umum'}
+                    </span>
+                  </div>
+                  <span style={{ fontWeight: '900', color: accentColor, fontSize: '13px' }}>
+                    {isKeluar ? '-' : '+'}{formatRupiah(parseInputRibuan(formData.jumlah) || 0)}
+                  </span>
+                </div>
+
+                {/* Footer Buttons */}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '9px', paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
+                  <button
+                    type="button"
+                    onClick={() => setIsFormModalOpen(false)}
+                    style={{
+                      height: '38px',
+                      padding: '0 16px',
+                      borderRadius: '9px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#ffffff',
+                      color: '#475569',
+                      fontWeight: '700',
+                      fontSize: '12.5px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    style={{
+                      height: '38px',
+                      padding: '0 20px',
+                      borderRadius: '9px',
+                      border: 'none',
+                      background: headerGradient,
+                      color: '#ffffff',
+                      fontWeight: '800',
+                      fontSize: '12.5px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: 'pointer',
+                      boxShadow: isKeluar ? '0 4px 12px rgba(220, 38, 38, 0.28)' : '0 4px 12px rgba(22, 163, 74, 0.28)'
+                    }}
+                  >
+                    <Save size={14} />
+                    <span>{editingId ? 'Simpan Perubahan' : (isKeluar ? 'Simpan Pengeluaran' : 'Simpan Pemasukan')}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ============================================================
           MODAL 2: TRANSFER DANA ANTAR AKUN
@@ -1504,8 +1826,8 @@ export default function KeuanganDesktopView() {
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            backdropFilter: 'blur(3px)',
+            backgroundColor: 'rgba(15, 23, 42, 0.68)',
+            backdropFilter: 'blur(5px)',
             zIndex: 2500,
             display: 'flex',
             alignItems: 'center',
@@ -1517,128 +1839,294 @@ export default function KeuanganDesktopView() {
             onClick={(e) => e.stopPropagation()}
             style={{
               backgroundColor: '#ffffff',
-              borderRadius: '10px',
+              borderRadius: '16px',
               width: '100%',
-              maxWidth: '500px',
+              maxWidth: '560px',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
               overflow: 'hidden',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
-              border: '1px solid #cbd5e1'
+              boxShadow: '0 25px 60px -12px rgba(15, 23, 42, 0.35)',
+              border: '1px solid rgba(226, 232, 240, 0.9)'
             }}
           >
             <div style={{
-              padding: '12px 16px',
-              backgroundColor: '#d97706',
+              padding: '15px 20px',
+              background: 'linear-gradient(135deg, #b45309 0%, #d97706 55%, #f59e0b 100%)',
               color: '#ffffff',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between'
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexShrink: 0
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                <ArrowLeftRight size={16} />
-                <span style={{ fontSize: '14px', fontWeight: '800' }}>
-                  {editingId ? 'Edit Transfer Dana Internal' : 'Transfer Dana Antar Akun Kas / Bank'}
-                </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '11px',
+                  backgroundColor: 'rgba(255,255,255,0.2)',
+                  border: '1px solid rgba(255,255,255,0.28)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}>
+                  <ArrowLeftRight size={19} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '15px', fontWeight: '800' }}>
+                    {editingId ? 'Edit Transfer Dana Internal' : 'Transfer Dana Antar Akun'}
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'rgba(255,255,255,0.88)', marginTop: '1px' }}>
+                    Pindah saldo antar kas tunai &amp; rekening bank internal perusahaan
+                  </div>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsTransferModalOpen(false)}
-                style={{ background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: '5px', color: '#ffffff', width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                style={{
+                  background: 'rgba(255,255,255,0.18)',
+                  border: '1px solid rgba(255,255,255,0.25)',
+                  borderRadius: '9px',
+                  color: '#ffffff',
+                  width: '32px',
+                  height: '32px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitTransfer} style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '11px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <form onSubmit={handleSubmitTransfer} style={{ padding: '18px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '13px' }}>
+              {/* Visual Alur Transfer Dari -> Ke Akun */}
+              <div style={{
+                backgroundColor: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '12px',
+                display: 'grid',
+                gridTemplateColumns: '1fr auto 1fr',
+                gap: '8px',
+                alignItems: 'end'
+              }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Tanggal Transfer</label>
+                  <label style={{ display: 'block', fontSize: '10.5px', fontWeight: '800', color: '#b45309', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    Dari Akun Asal
+                  </label>
+                  <select
+                    required
+                    value={transferForm.dari_akun}
+                    onChange={(e) => setTransferForm({ ...transferForm, dari_akun: e.target.value })}
+                    style={{ width: '100%', height: '38px', padding: '0 8px', borderRadius: '9px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '12px', fontWeight: '600' }}
+                  >
+                    <option value="">-- Pilih Asal --</option>
+                    {bankList.map((b, i) => (
+                      <option key={i} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  title="Tukar Akun Asal & Tujuan"
+                  onClick={() => setTransferForm(prev => ({ ...prev, dari_akun: prev.ke_akun, ke_akun: prev.dari_akun }))}
+                  style={{
+                    width: '34px',
+                    height: '38px',
+                    borderRadius: '9px',
+                    border: '1px solid #fde68a',
+                    backgroundColor: '#fffbeb',
+                    color: '#d97706',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <ArrowLeftRight size={15} />
+                </button>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '10.5px', fontWeight: '800', color: '#047857', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    Ke Akun Tujuan
+                  </label>
+                  <select
+                    required
+                    value={transferForm.ke_akun}
+                    onChange={(e) => setTransferForm({ ...transferForm, ke_akun: e.target.value })}
+                    style={{ width: '100%', height: '38px', padding: '0 8px', borderRadius: '9px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '12px', fontWeight: '600' }}
+                  >
+                    <option value="">-- Pilih Tujuan --</option>
+                    {bankList.map((b, i) => (
+                      <option key={i} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Hero Nominal Transfer */}
+              <div style={{
+                backgroundColor: '#fffbeb',
+                border: '1.5px solid #fde68a',
+                borderRadius: '12px',
+                padding: '12px 14px'
+              }}>
+                <div style={{ fontSize: '11px', fontWeight: '800', color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '6px' }}>
+                  Nominal Transfer
+                </div>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  backgroundColor: '#ffffff',
+                  borderRadius: '10px',
+                  border: '1px solid #fde68a',
+                  padding: '6px 12px'
+                }}>
+                  <span style={{ fontSize: '18px', fontWeight: '900', color: '#d97706' }}>Rp</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={formatInputRibuan(transferForm.jumlah)}
+                    onChange={(e) => setTransferForm({ ...transferForm, jumlah: parseInputRibuan(e.target.value) })}
+                    placeholder="0"
+                    style={{
+                      flex: 1,
+                      border: 'none',
+                      outline: 'none',
+                      fontSize: '25px',
+                      fontWeight: '900',
+                      color: '#78350f',
+                      backgroundColor: 'transparent',
+                      letterSpacing: '-0.02em',
+                      width: '100%'
+                    }}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                  {[
+                    { label: '+100rb', val: 100000 },
+                    { label: '+500rb', val: 500000 },
+                    { label: '+1jt', val: 1000000 },
+                    { label: '+5jt', val: 5000000 }
+                  ].map((chip) => (
+                    <button
+                      key={chip.val}
+                      type="button"
+                      onClick={() => setTransferForm(prev => ({ ...prev, jumlah: String(Number(parseInputRibuan(prev.jumlah) || 0) + chip.val) }))}
+                      style={{
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        border: '1px solid #fde68a',
+                        backgroundColor: '#ffffff',
+                        color: '#92400e',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                  {transferForm.jumlah && (
+                    <button
+                      type="button"
+                      onClick={() => setTransferForm({ ...transferForm, jumlah: '' })}
+                      style={{
+                        marginLeft: 'auto',
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#ffffff',
+                        color: '#64748b',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '5px' }}>
+                    <Calendar size={12} color="#64748b" />
+                    <span>Tanggal Transfer</span>
+                  </label>
                   <input
                     type="date"
                     required
                     value={transferForm.tanggal}
                     onChange={(e) => setTransferForm({ ...transferForm, tanggal: e.target.value })}
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
+                    style={{ width: '100%', height: '38px', padding: '0 10px', borderRadius: '9px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontSize: '12.5px', fontWeight: '600', boxSizing: 'border-box' }}
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>No. Bukti Transfer</label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '5px' }}>
+                    <Hash size={12} color="#64748b" />
+                    <span>No. Bukti Transfer</span>
+                  </label>
                   <input
                     type="text"
                     value={transferForm.no_bukti}
                     onChange={(e) => setTransferForm({ ...transferForm, no_bukti: e.target.value })}
                     placeholder="Auto: TRF-000xx"
-                    style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', fontFamily: 'monospace', boxSizing: 'border-box' }}
+                    style={{ width: '100%', height: '38px', padding: '0 10px', borderRadius: '9px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontSize: '12px', fontWeight: '700', fontFamily: 'monospace', boxSizing: 'border-box' }}
                   />
                 </div>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Dari Akun Kas / Bank</label>
-                <select
-                  required
-                  value={transferForm.dari_akun}
-                  onChange={(e) => setTransferForm({ ...transferForm, dari_akun: e.target.value })}
-                  style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                >
-                  <option value="">-- Pilih Akun Asal --</option>
-                  {bankList.map((b, i) => (
-                    <option key={i} value={b}>{b}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Ke Akun Kas / Bank</label>
-                <select
-                  required
-                  value={transferForm.ke_akun}
-                  onChange={(e) => setTransferForm({ ...transferForm, ke_akun: e.target.value })}
-                  style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                >
-                  <option value="">-- Pilih Akun Tujuan --</option>
-                  {bankList.map((b, i) => (
-                    <option key={i} value={b}>{b}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Nominal Transfer (Rp)</label>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={transferForm.jumlah}
-                  onChange={(e) => setTransferForm({ ...transferForm, jumlah: e.target.value })}
-                  placeholder="0"
-                  style={{ width: '100%', height: '34px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '800', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#334155', marginBottom: '3px' }}>Keterangan</label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '5px' }}>
+                  <AlignLeft size={12} color="#64748b" />
+                  <span>Keterangan</span>
+                </label>
                 <textarea
                   rows={2}
                   value={transferForm.keterangan}
                   onChange={(e) => setTransferForm({ ...transferForm, keterangan: e.target.value })}
                   placeholder="Otomatis: Pindah dana dari [Asal] ke [Tujuan]"
-                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', resize: 'vertical', boxSizing: 'border-box' }}
+                  style={{ width: '100%', padding: '9px 11px', borderRadius: '9px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', fontSize: '12.5px', resize: 'vertical', boxSizing: 'border-box' }}
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '6px', borderTop: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '9px', paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
                 <button
                   type="button"
                   onClick={() => setIsTransferModalOpen(false)}
-                  style={{ height: '32px', padding: '0 14px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#475569', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
+                  style={{ height: '38px', padding: '0 16px', borderRadius: '9px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#475569', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer' }}
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  style={{ height: '32px', padding: '0 16px', borderRadius: '6px', border: 'none', backgroundColor: '#d97706', color: '#ffffff', fontWeight: '800', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                  style={{
+                    height: '38px',
+                    padding: '0 20px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #b45309 0%, #d97706 55%, #f59e0b 100%)',
+                    color: '#ffffff',
+                    fontWeight: '800',
+                    fontSize: '12.5px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(217, 119, 6, 0.28)'
+                  }}
                 >
-                  <Save size={13} />
+                  <Save size={14} />
                   <span>Simpan Transfer</span>
                 </button>
               </div>
@@ -1656,8 +2144,8 @@ export default function KeuanganDesktopView() {
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            backdropFilter: 'blur(3px)',
+            backgroundColor: 'rgba(15, 23, 42, 0.68)',
+            backdropFilter: 'blur(5px)',
             zIndex: 2700,
             display: 'flex',
             alignItems: 'center',
@@ -1669,23 +2157,26 @@ export default function KeuanganDesktopView() {
             onClick={(e) => e.stopPropagation()}
             style={{
               backgroundColor: '#ffffff',
-              borderRadius: '10px',
+              borderRadius: '16px',
               width: '100%',
               maxWidth: '520px',
               maxHeight: '85vh',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
-              border: '1px solid #cbd5e1'
+              boxShadow: '0 25px 60px -12px rgba(15, 23, 42, 0.35)',
+              border: '1px solid rgba(226, 232, 240, 0.9)'
             }}
           >
-            <div style={{ padding: '12px 16px', backgroundColor: '#1e293b', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: '13.5px', fontWeight: '800' }}>Kelola Kategori Keuangan</span>
+            <div style={{ padding: '14px 18px', background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Tag size={16} color="#38bdf8" />
+                <span style={{ fontSize: '14px', fontWeight: '800' }}>Kelola Kategori Keuangan</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsKategoriModalOpen(false)}
-                style={{ background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: '5px', color: '#ffffff', width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                style={{ background: 'rgba(255,255,255,0.16)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: '8px', color: '#ffffff', width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
               >
                 <X size={15} />
               </button>
@@ -1698,12 +2189,12 @@ export default function KeuanganDesktopView() {
                 value={kategoriForm.nama_kategori}
                 onChange={(e) => setKategoriForm({ ...kategoriForm, nama_kategori: e.target.value })}
                 placeholder="Nama kategori baru..."
-                style={{ flex: 1, height: '32px', padding: '0 8px', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                style={{ flex: 1, height: '35px', padding: '0 10px', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '12px' }}
               />
               <select
                 value={kategoriForm.jenis_mutasi}
                 onChange={(e) => setKategoriForm({ ...kategoriForm, jenis_mutasi: e.target.value })}
-                style={{ height: '32px', padding: '0 8px', borderRadius: '5px', border: '1px solid #cbd5e1', fontSize: '11.5px' }}
+                style={{ height: '35px', padding: '0 8px', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '11.5px', fontWeight: '600' }}
               >
                 <option value="semua">Semua</option>
                 <option value="masuk">Masuk</option>
@@ -1711,7 +2202,7 @@ export default function KeuanganDesktopView() {
               </select>
               <button
                 type="submit"
-                style={{ height: '32px', padding: '0 12px', borderRadius: '5px', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: '700', fontSize: '11.5px', cursor: 'pointer' }}
+                style={{ height: '35px', padding: '0 14px', borderRadius: '8px', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
               >
                 {editingKategoriId ? 'Update' : 'Tambah'}
               </button>
@@ -1719,7 +2210,7 @@ export default function KeuanganDesktopView() {
                 <button
                   type="button"
                   onClick={() => { setEditingKategoriId(null); setKategoriForm({ nama_kategori: '', jenis_mutasi: 'semua' }); }}
-                  style={{ height: '32px', padding: '0 8px', borderRadius: '5px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '11px', cursor: 'pointer' }}
+                  style={{ height: '35px', padding: '0 10px', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '11.5px', cursor: 'pointer' }}
                 >
                   Batal
                 </button>
@@ -1727,42 +2218,58 @@ export default function KeuanganDesktopView() {
             </form>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '10px 16px' }}>
-              {kategoriList.map((kat, idx) => (
-                <div
-                  key={kat.id || idx}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '7px 8px',
-                    borderBottom: '1px solid #f1f5f9',
-                    fontSize: '12px'
-                  }}
-                >
-                  <div>
-                    <span style={{ fontWeight: '700', color: '#0f172a' }}>{kat.nama_kategori}</span>
-                    <span style={{ marginLeft: '8px', fontSize: '10px', padding: '1px 6px', borderRadius: '4px', backgroundColor: '#f1f5f9', color: '#64748b' }}>
-                      {kat.jenis_mutasi || 'semua'}
-                    </span>
+              {kategoriList.map((kat, idx) => {
+                const katType = String(kat.jenis_mutasi || 'semua').toLowerCase();
+                const badgeStyle = katType === 'masuk'
+                  ? { bg: '#ecfdf5', color: '#15803d', border: '#bbf7d0' }
+                  : (katType === 'keluar'
+                    ? { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca' }
+                    : { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' });
+                return (
+                  <div
+                    key={kat.id || idx}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '8px 10px',
+                      borderBottom: '1px solid #f1f5f9',
+                      fontSize: '12.5px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontWeight: '700', color: '#0f172a' }}>{kat.nama_kategori}</span>
+                      <span style={{
+                        fontSize: '10px',
+                        fontWeight: '700',
+                        padding: '2px 7px',
+                        borderRadius: '999px',
+                        backgroundColor: badgeStyle.bg,
+                        color: badgeStyle.color,
+                        border: `1px solid ${badgeStyle.border}`
+                      }}>
+                        {kat.jenis_mutasi || 'semua'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => { setEditingKategoriId(kat.id); setKategoriForm({ nama_kategori: kat.nama_kategori, jenis_mutasi: kat.jenis_mutasi || 'semua' }); }}
+                        style={{ width: '26px', height: '26px', borderRadius: '6px', border: '1px solid #93c5fd', backgroundColor: '#ffffff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                      >
+                        <Edit3 size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteKategori(kat)}
+                        style={{ width: '26px', height: '26px', borderRadius: '6px', border: 'none', backgroundColor: '#ef4444', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '5px' }}>
-                    <button
-                      type="button"
-                      onClick={() => { setEditingKategoriId(kat.id); setKategoriForm({ nama_kategori: kat.nama_kategori, jenis_mutasi: kat.jenis_mutasi || 'semua' }); }}
-                      style={{ width: '24px', height: '24px', borderRadius: '4px', border: '1px solid #93c5fd', backgroundColor: '#ffffff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                    >
-                      <Edit3 size={11} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteKategori(kat)}
-                      style={{ width: '24px', height: '24px', borderRadius: '4px', border: 'none', backgroundColor: '#ef4444', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

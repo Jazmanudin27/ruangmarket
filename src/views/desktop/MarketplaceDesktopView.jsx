@@ -163,46 +163,11 @@ export default function MarketplaceView({ onBack, onNavigate }) {
       if (!newWin) {
         window.location.href = data.url;
       }
-
-      // Bantuan lokal: simulasi koneksi toko
-      setTimeout(() => {
-        showPromptSimulateAdd(channelKey);
-      }, 1000);
-
     } catch (err) {
       toastError(`Gagal menghubungkan: ${err.message}`);
     } finally {
       setLoadingChannel(null);
     }
-  };
-
-  const showPromptSimulateAdd = (channelKey) => {
-    const defaultNames = {
-      shopee: 'Ruang Seragam Shopee Store',
-      tokopedia: 'Ruang Seragam Tokopedia',
-      tiktok: 'Ruang Seragam TikTok Shop',
-      lazada: 'Ruang Seragam Lazada Mall'
-    };
-    const defaultChannels = {
-      shopee: 'Shopee Marketplace',
-      tokopedia: 'Tokopedia Marketplace',
-      tiktok: 'TikTok Shop',
-      lazada: 'Lazada Marketplace'
-    };
-
-    const newStore = {
-      id: `tk_${channelKey}_${Date.now()}`,
-      channel: channelKey,
-      channelName: defaultChannels[channelKey] || channelKey,
-      shopName: defaultNames[channelKey] || `Toko ${channelKey}`,
-      shopId: `${Math.floor(10000000 + Math.random() * 90000000)}`,
-      connectedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-      status: 'Active',
-      autoSyncStok: true
-    };
-
-    // Auto add jika belum ada
-    setConnectedStores(prev => [newStore, ...prev]);
   };
 
   const handleDisconnect = async (id, name) => {
