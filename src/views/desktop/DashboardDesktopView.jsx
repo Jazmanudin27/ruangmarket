@@ -224,7 +224,7 @@ export default function DashboardDesktopView({ onNavigate }) {
       maxWidth: '100%',
       padding: '14px 18px 24px',
       boxSizing: 'border-box',
-      backgroundColor: '#f1f5f9',
+      backgroundColor: 'var(--bg-body)',
       minHeight: 'calc(100vh - 50px)'
     }}>
       {/* 1. TOP 4 COLORFUL KPI CARDS */}

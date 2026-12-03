@@ -599,7 +599,7 @@ export default function KeuanganDesktopView() {
   const endEntry = Math.min(currentPage * entriesPerPage, totalRows);
 
   return (
-    <div style={{ width: '100%', maxWidth: '100%', padding: '14px 20px 28px 20px', boxSizing: 'border-box', backgroundColor: '#f8fafc', minHeight: 'calc(100vh - 54px)' }}>
+    <div style={{ width: '100%', maxWidth: '100%', padding: '14px 20px 28px 20px', boxSizing: 'border-box', backgroundColor: 'var(--bg-body)', minHeight: 'calc(100vh - 54px)' }}>
       {/* 1. HEADER RINGAN + 5 TOMBOL AKSI */}
       <div style={{
         display: 'flex',

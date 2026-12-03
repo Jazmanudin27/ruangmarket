@@ -106,7 +106,7 @@ export default function MarketplaceMobileView({ onNavigate }) {
         padding: "12px",
         width: "100%",
         boxSizing: "border-box",
-        backgroundColor: "#f8fafc",
+        backgroundColor: "var(--bg-body)",
         minHeight: "100vh",
       }}
     >

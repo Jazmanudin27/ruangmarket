@@ -128,7 +128,7 @@ export default function ProdukMarketplaceMobileView({ onNavigate }) {
   };
 
   return (
-    <div style={{ padding: '12px', width: '100%', boxSizing: 'border-box', backgroundColor: '#f8fafc', minHeight: '100vh' }}>
+    <div style={{ padding: '12px', width: '100%', boxSizing: 'border-box', backgroundColor: 'var(--bg-body)', minHeight: '100vh' }}>
       
       {/* 1. MOBILE HEADER CARD */}
       <div style={{

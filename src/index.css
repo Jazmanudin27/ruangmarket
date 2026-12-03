@@ -11,7 +11,8 @@
   --sidebar-text: #94a3b8;
   --sidebar-text-hover: #ffffff;
   --sidebar-active: #0284c7;
-  --bg-main: #edf2f7; /* Distinct clean gray background for sharp white card contrast */
+  --bg-body: #edf2f7; /* Warna background body global untuk semua halaman */
+  --bg-main: var(--bg-body);
   --bg-card: #ffffff;
   --text-main: #0f172a;
   --text-muted: #64748b;
@@ -99,7 +100,7 @@ body::-webkit-scrollbar,
 }
 
 body {
-  background-color: var(--bg-main);
+  background-color: var(--bg-body);
   color: var(--text-main);
   min-height: 100vh;
   font-size: 13px;
@@ -1381,7 +1382,7 @@ body {
 
 @media (max-width: 480px) {
   .mobile-wrapper {
-    background: #f8fafc;
+    background: var(--bg-body);
     background-image: none;
   }
 }
@@ -1390,7 +1391,7 @@ body {
   width: 100%;
   max-width: 430px;
   min-height: 100vh;
-  background: #f8fafc;
+  background: var(--bg-body);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -1409,7 +1410,7 @@ body {
   flex: 1;
   overflow-y: auto;
   padding-bottom: 75px;
-  background: #f8fafc;
+  background: var(--bg-body);
 }
 
 /* HERO CARD & KARTU SANTRI DIGITAL */

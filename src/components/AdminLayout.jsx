@@ -325,7 +325,7 @@ export default function AdminLayout({ onSwitchToMobile }) {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#edf2f7' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-body)' }}>
       
       {/* TOP BAR NAVIGATION (FIXED & DARK MODE - SLIM & COMPACT) */}
       <header style={{
@@ -2247,7 +2247,7 @@ export default function AdminLayout({ onSwitchToMobile }) {
       </header>
 
       {/* MAIN BODY CONTENT */}
-      <main style={{ flex: 1, width: '100%', paddingTop: '42px' }}>
+      <main style={{ flex: 1, width: '100%', paddingTop: '42px', backgroundColor: 'var(--bg-body)' }}>
         {renderContent()}
       </main>
 

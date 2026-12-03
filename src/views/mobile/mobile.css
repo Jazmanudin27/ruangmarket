@@ -22,7 +22,7 @@
   --color-emerald: #059669;
 
   /* Surfaces & Backgrounds */
-  --bg-app: #f1f5f9;
+  --bg-app: var(--bg-body, #edf2f7);
   --bg-card: #ffffff;
   --bg-subtle: #f8fafc;
   --header-gradient: linear-gradient(175deg, #0b1938 0%, #1e1b4b 55%, #312e81 100%);
