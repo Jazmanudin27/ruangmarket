@@ -14,14 +14,26 @@ import {
   Download,
   X,
   ArrowDownLeft,
-  ArrowUpRight
+  ArrowUpRight,
+  Filter,
+  RotateCcw,
+  Box,
+  Receipt,
+  Percent,
+  User
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { toastSuccess, toastError } from '../../utils/alert.util';
 import { getActiveCompany } from '../../utils/tenant.util';
 
 function formatRupiah(val) {
-  return 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+  return 'Rp ' + Math.round(Number(val || 0)).toLocaleString('id-ID');
+}
+
+function getIsoDateDaysAgo(days = 0) {
+  const d = new Date(Date.now() - Number(days || 0) * 86400000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function formatDateTimeId(val) {
@@ -52,9 +64,21 @@ export default function SaldoMarketplaceDesktopView() {
   });
   const [stores, setStores] = useState([]);
 
-  // Modal 1: Rincian Saldo Tertahan (Escrow Orders)
+  // Modal 1: Rincian Saldo Tertahan (Escrow Orders - identik Laravel V2)
   const [escrowModalStore, setEscrowModalStore] = useState(null);
-  const [escrowSearch, setEscrowSearch] = useState('');
+  const [pendingLoading, setPendingLoading] = useState(false);
+  const [pendingOrders, setPendingOrders] = useState([]);
+  const [pendingSummary, setPendingSummary] = useState({
+    pending_balance: 0,
+    pending_count: 0,
+    total_gross: 0,
+    total_fee: 0
+  });
+  const [pendingAvailableStatuses, setPendingAvailableStatuses] = useState([]);
+  const [pendingDateFrom, setPendingDateFrom] = useState(() => getIsoDateDaysAgo(60));
+  const [pendingDateTo, setPendingDateTo] = useState(() => getIsoDateDaysAgo(0));
+  const [pendingStatus, setPendingStatus] = useState('');
+  const [pendingSearch, setPendingSearch] = useState('');
 
   // Modal 2: Mutasi Dompet per Toko
   const [mutasiModalStore, setMutasiModalStore] = useState(null);
@@ -75,7 +99,8 @@ export default function SaldoMarketplaceDesktopView() {
   const loadOverview = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/marketplace/wallet/overview');
+      const compCode = encodeURIComponent(activeCompany?.code || 'RSG');
+      const res = await fetch(`/api/marketplace/wallet/overview?company=${compCode}`);
       const json = await res.json();
       if (!res.ok || json.status !== 'success') {
         throw new Error(json.message || `HTTP ${res.status}`);
@@ -100,17 +125,26 @@ export default function SaldoMarketplaceDesktopView() {
     loadOverview();
   }, [loadOverview]);
 
-  const handleRefreshRealtime = async (storeId = null) => {
-    if (storeId) {
-      setRefreshingStoreId(storeId);
+  const handleRefreshRealtime = async (storeObj = null) => {
+    const refreshKey = storeObj ? (storeObj.id || storeObj.shop_id) : null;
+    if (refreshKey) {
+      setRefreshingStoreId(refreshKey);
     } else {
       setIsRefreshingAll(true);
     }
     try {
+      const payload = storeObj
+        ? {
+            store_id: storeObj.id || storeObj.shop_id,
+            laravel_store_id: storeObj.laravel_store_id || '',
+            channel: storeObj.channel || ''
+          }
+        : {};
+
       const res = await fetch('/api/marketplace/wallet/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(storeId ? { store_id: storeId } : {})
+        body: JSON.stringify(payload)
       });
       const json = await res.json();
       if (!res.ok || json.status !== 'success') {
@@ -118,8 +152,8 @@ export default function SaldoMarketplaceDesktopView() {
       }
       await loadOverview();
       toastSuccess(
-        storeId
-          ? `Saldo toko berhasil disinkronkan (${json.transactions_saved || 0} mutasi)`
+        storeObj
+          ? `Saldo toko ${storeObj.store_name} disinkronkan (${json.transactions_saved || 0} mutasi)`
           : `Sinkronisasi selesai: ${json.synced_stores || 0} toko diperbarui (${json.transactions_saved || 0} mutasi)`
       );
     } catch (err) {
@@ -130,6 +164,48 @@ export default function SaldoMarketplaceDesktopView() {
     }
   };
 
+  const loadPendingToko = useCallback(async (store, overrides = {}) => {
+    if (!store) return;
+    setPendingLoading(true);
+    try {
+      const dateFromVal = overrides.dateFrom !== undefined ? overrides.dateFrom : pendingDateFrom;
+      const dateToVal = overrides.dateTo !== undefined ? overrides.dateTo : pendingDateTo;
+      const statusVal = overrides.status !== undefined ? overrides.status : pendingStatus;
+      const searchVal = overrides.search !== undefined ? overrides.search : pendingSearch;
+
+      const params = new URLSearchParams({
+        company: String(activeCompany?.code || 'RSG'),
+        store_id: String(store.id || store.shop_id || ''),
+        laravel_store_id: store.laravel_store_id ? String(store.laravel_store_id) : '',
+        channel: String(store.channel || ''),
+        date_from: dateFromVal,
+        date_to: dateToVal,
+        status: statusVal,
+        search: searchVal
+      });
+
+      const res = await fetch(`/api/marketplace/wallet/pending?${params.toString()}`);
+      const json = await res.json();
+      if (!res.ok || json.status !== 'success') {
+        throw new Error(json.message || `HTTP ${res.status}`);
+      }
+
+      setPendingSummary({
+        pending_balance: Number(json.data?.summary?.pending_balance || 0),
+        pending_count: Number(json.data?.summary?.pending_count || 0),
+        total_gross: Number(json.data?.summary?.total_gross || 0),
+        total_fee: Number(json.data?.summary?.total_fee || 0)
+      });
+      setPendingAvailableStatuses(Array.isArray(json.data?.available_statuses) ? json.data.available_statuses : []);
+      setPendingOrders(Array.isArray(json.data?.orders) ? json.data.orders : []);
+    } catch (err) {
+      toastError('Gagal memuat rincian saldo tertahan: ' + err.message);
+      setPendingOrders([]);
+    } finally {
+      setPendingLoading(false);
+    }
+  }, [activeCompany?.code, pendingDateFrom, pendingDateTo, pendingStatus, pendingSearch]);
+
   const loadMutasiToko = useCallback(async (store, page = 1, searchVal = mutasiSearch, startVal = mutasiStartDate, endVal = mutasiEndDate) => {
     if (!store) return;
     setMutasiLoading(true);
@@ -138,6 +214,7 @@ export default function SaldoMarketplaceDesktopView() {
         page: String(page),
         limit: '30',
         store_id: String(store.shop_id || store.id || 'all'),
+        laravel_store_id: store.laravel_store_id ? String(store.laravel_store_id) : '',
         store_name: String(store.store_name || ''),
         channel: String(store.channel || 'all'),
         search: searchVal,
@@ -163,8 +240,21 @@ export default function SaldoMarketplaceDesktopView() {
   }, [mutasiSearch, mutasiStartDate, mutasiEndDate]);
 
   const openEscrowModal = (store) => {
+    const defFrom = getIsoDateDaysAgo(60);
+    const defTo = getIsoDateDaysAgo(0);
     setEscrowModalStore(store);
-    setEscrowSearch('');
+    setPendingDateFrom(defFrom);
+    setPendingDateTo(defTo);
+    setPendingStatus('');
+    setPendingSearch('');
+    setPendingSummary({
+      pending_balance: Number(store.saldo_tertahan || 0),
+      pending_count: Number(store.pesanan_berjalan || 0),
+      total_gross: Number(store.total_gross || 0),
+      total_fee: Number(store.total_fee || 0)
+    });
+    setPendingOrders([]);
+    loadPendingToko(store, { dateFrom: defFrom, dateTo: defTo, status: '', search: '' });
   };
 
   const openMutasiModal = (store) => {
@@ -384,7 +474,7 @@ export default function SaldoMarketplaceDesktopView() {
           {stores.map((st) => {
             const isShopee = st.channel.includes('shopee');
             const isTiktok = st.channel.includes('tiktok');
-            const isStoreSyncing = refreshingStoreId && (refreshingStoreId === st.shop_id || refreshingStoreId === st.id);
+            const isStoreSyncing = refreshingStoreId && (refreshingStoreId === st.id || refreshingStoreId === st.shop_id);
 
             return (
               <div
@@ -603,7 +693,7 @@ export default function SaldoMarketplaceDesktopView() {
                     <button
                       type="button"
                       disabled={Boolean(isStoreSyncing) || isRefreshingAll}
-                      onClick={() => handleRefreshRealtime(st.shop_id || st.id)}
+                      onClick={() => handleRefreshRealtime(st)}
                       title={`Refresh saldo real-time toko ${st.store_name}`}
                       style={{
                         width: '34px',
@@ -630,78 +720,98 @@ export default function SaldoMarketplaceDesktopView() {
       )}
 
       {/* ============================================================
-          MODAL 1: RINCIAN SALDO TERTAHAN (PESANAN BERJALAN / ESCROW)
+          MODAL 1: RINCIAN SALDO TERTAHAN (IDENTIK LARAVEL V2 /pending)
           ============================================================ */}
-      {escrowModalStore && (() => {
-        const allOrders = escrowModalStore.escrow_orders || [];
-        const q = escrowSearch.trim().toLowerCase();
-        const filteredOrders = q
-          ? allOrders.filter(o =>
-              `${o.no_pesanan || ''} ${o.nama_pembeli || ''} ${o.status_pesanan || ''} ${o.kurir || ''} ${o.no_resi || ''}`
-                .toLowerCase()
-                .includes(q)
-            )
-          : allOrders;
-
-        return (
+      {escrowModalStore && (
+        <div
+          onClick={() => setEscrowModalStore(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(3px)',
+            zIndex: 2500,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            boxSizing: 'border-box'
+          }}
+        >
           <div
-            onClick={() => setEscrowModalStore(null)}
+            onClick={(e) => e.stopPropagation()}
             style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.65)',
-              backdropFilter: 'blur(3px)',
-              zIndex: 2500,
+              backgroundColor: '#f8fafc',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '1160px',
+              maxHeight: '92vh',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '18px',
-              boxSizing: 'border-box'
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              border: '1px solid #cbd5e1'
             }}
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                backgroundColor: '#ffffff',
-                borderRadius: '12px',
-                width: '100%',
-                maxWidth: '1040px',
-                maxHeight: '90vh',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)',
-                border: '1px solid #cbd5e1'
-              }}
-            >
-              {/* Header */}
-              <div style={{
-                padding: '12px 18px',
-                background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-                color: '#ffffff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
-                flexShrink: 0
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Hourglass size={18} color="#facc15" />
-                  <div>
-                    <div style={{ fontSize: '14px', fontWeight: '800' }}>
-                      Rincian Saldo Tertahan — {escrowModalStore.store_name}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#cbd5e1' }}>
-                      {(escrowModalStore.channel || '').toUpperCase()} #{escrowModalStore.shop_id} • {allOrders.length} pesanan aktif ({formatRupiah(escrowModalStore.saldo_tertahan)})
-                    </div>
+            {/* Header Modal */}
+            <div style={{
+              padding: '12px 18px',
+              background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '10px',
+              flexShrink: 0
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Hourglass size={19} color="#facc15" />
+                <div>
+                  <div style={{ fontSize: '14.5px', fontWeight: '800' }}>
+                    Rincian Saldo Tertahan — {escrowModalStore.store_name}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                    <span style={{ padding: '1px 6px', borderRadius: '999px', backgroundColor: 'rgba(255,255,255,0.14)', fontWeight: '700', fontSize: '10px' }}>
+                      {(escrowModalStore.channel || '').toUpperCase()}
+                    </span>
+                    <span>ID Toko: #{escrowModalStore.shop_id}</span>
                   </div>
                 </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const stRef = escrowModalStore;
+                    setEscrowModalStore(null);
+                    openMutasiModal(stRef);
+                  }}
+                  style={{
+                    height: '30px',
+                    padding: '0 12px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Clock size={13} />
+                  <span>Lihat Mutasi Dompet</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setEscrowModalStore(null)}
                   style={{
-                    width: '28px',
-                    height: '28px',
+                    width: '30px',
+                    height: '30px',
                     borderRadius: '6px',
                     border: '1px solid rgba(255,255,255,0.2)',
                     backgroundColor: 'rgba(255,255,255,0.1)',
@@ -715,102 +825,362 @@ export default function SaldoMarketplaceDesktopView() {
                   <X size={16} />
                 </button>
               </div>
+            </div>
 
-              {/* Filter Search */}
-              <div style={{ padding: '10px 18px', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-                <div style={{ position: 'relative', flex: '1 1 280px', maxWidth: '400px' }}>
-                  <Search size={13} color="#94a3b8" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
+            {/* Body Scrollable */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* 4 Kartu KPI */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: '12px'
+              }}>
+                {/* 1. TOTAL SALDO TERTAHAN */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #eab308',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  boxShadow: '0 1px 3px rgba(234, 179, 8, 0.08)'
+                }}>
+                  <div>
+                    <div style={{ fontSize: '10px', fontWeight: '800', color: '#ca8a04', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      TOTAL SALDO TERTAHAN
+                    </div>
+                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#eab308', margin: '3px 0 2px 0' }}>
+                      {formatRupiah(pendingSummary.pending_balance)}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>Estimasi bersih yang akan cair</div>
+                  </div>
+                  <Hourglass size={28} color="#fef08a" strokeWidth={1.8} style={{ flexShrink: 0 }} />
+                </div>
+
+                {/* 2. PESANAN PENDING */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #2563eb',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  boxShadow: '0 1px 3px rgba(37, 99, 235, 0.08)'
+                }}>
+                  <div>
+                    <div style={{ fontSize: '10px', fontWeight: '800', color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      PESANAN PENDING
+                    </div>
+                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#2563eb', margin: '3px 0 2px 0' }}>
+                      {pendingSummary.pending_count}{' '}
+                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#64748b' }}>Pesanan</span>
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>Sedang diproses / dikirim</div>
+                  </div>
+                  <Box size={28} color="#dbeafe" strokeWidth={1.8} style={{ flexShrink: 0 }} />
+                </div>
+
+                {/* 3. TOTAL NILAI KOTOR (GROSS) */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #1e293b',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)'
+                }}>
+                  <div>
+                    <div style={{ fontSize: '10px', fontWeight: '800', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      TOTAL NILAI KOTOR (GROSS)
+                    </div>
+                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#0f172a', margin: '3px 0 2px 0' }}>
+                      {formatRupiah(pendingSummary.total_gross)}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>Nilai total belanja pembeli</div>
+                  </div>
+                  <Receipt size={28} color="#e2e8f0" strokeWidth={1.8} style={{ flexShrink: 0 }} />
+                </div>
+
+                {/* 4. EST. FEE & POTONGAN */}
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid #dc2626',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  boxShadow: '0 1px 3px rgba(220, 38, 38, 0.08)'
+                }}>
+                  <div>
+                    <div style={{ fontSize: '10px', fontWeight: '800', color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                      EST. FEE &amp; POTONGAN
+                    </div>
+                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#dc2626', margin: '3px 0 2px 0' }}>
+                      {formatRupiah(pendingSummary.total_fee)}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>Komisi, biaya layanan, dll</div>
+                  </div>
+                  <Percent size={28} color="#fee2e2" strokeWidth={1.8} style={{ flexShrink: 0 }} />
+                </div>
+              </div>
+
+              {/* Filter Bar */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  loadPendingToko(escrowModalStore);
+                }}
+                style={{
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '11px 14px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                  gap: '10px',
+                  alignItems: 'end'
+                }}
+              >
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                    Mulai Tanggal
+                  </label>
                   <input
-                    type="text"
-                    value={escrowSearch}
-                    onChange={(e) => setEscrowSearch(e.target.value)}
-                    placeholder="Cari no pesanan, pembeli, status, resi..."
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px 6px 30px',
-                      borderRadius: '6px',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '12px',
-                      backgroundColor: '#ffffff',
-                      outline: 'none'
-                    }}
+                    type="date"
+                    required
+                    value={pendingDateFrom}
+                    onChange={(e) => setPendingDateFrom(e.target.value)}
+                    style={{ width: '100%', height: '32px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
                   />
                 </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                    Sampai Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={pendingDateTo}
+                    onChange={(e) => setPendingDateTo(e.target.value)}
+                    style={{ width: '100%', height: '32px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                    Status Pesanan
+                  </label>
+                  <select
+                    value={pendingStatus}
+                    onChange={(e) => setPendingStatus(e.target.value)}
+                    style={{ width: '100%', height: '32px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', backgroundColor: '#ffffff' }}
+                  >
+                    <option value="">Semua Status Aktif</option>
+                    {pendingAvailableStatuses.map((stOpt) => (
+                      <option key={stOpt} value={stOpt}>{stOpt}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
+                    Cari Pesanan / Resi
+                  </label>
+                  <input
+                    type="text"
+                    value={pendingSearch}
+                    onChange={(e) => setPendingSearch(e.target.value)}
+                    placeholder="No. Pesanan / Resi / Pembeli..."
+                    style={{ width: '100%', height: '32px', padding: '0 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button
+                    type="submit"
+                    style={{
+                      flex: 1,
+                      height: '32px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: '#0284c7',
+                      color: '#ffffff',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Filter size={13} />
+                    <span>Filter</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const defFrom = getIsoDateDaysAgo(60);
+                      const defTo = getIsoDateDaysAgo(0);
+                      setPendingDateFrom(defFrom);
+                      setPendingDateTo(defTo);
+                      setPendingStatus('');
+                      setPendingSearch('');
+                      loadPendingToko(escrowModalStore, { dateFrom: defFrom, dateTo: defTo, status: '', search: '' });
+                    }}
+                    style={{
+                      height: '32px',
+                      padding: '0 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#ffffff',
+                      color: '#334155',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <RotateCcw size={12} />
+                    <span>Reset</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Table Card */}
+              <div style={{
+                backgroundColor: '#ffffff',
+                border: '1px solid #cbd5e1',
+                borderRadius: '10px',
+                overflow: 'hidden'
+              }}>
                 <div style={{
-                  padding: '5px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: '#fef9c3',
-                  border: '1px solid #fde047',
-                  fontSize: '12px',
-                  fontWeight: '800',
-                  color: '#854d0e'
+                  padding: '10px 14px',
+                  backgroundColor: '#ffffff',
+                  borderBottom: '1px solid #e2e8f0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px'
                 }}>
-                  Total Tertahan: {formatRupiah(escrowModalStore.saldo_tertahan)}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '13px', fontWeight: '800', color: '#0f172a' }}>
+                    <List size={15} color="#0284c7" />
+                    <span>Daftar Pesanan Belum Cair (Escrow Pending)</span>
+                  </div>
+                  <span style={{
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                    backgroundColor: '#f1f5f9',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '11px',
+                    fontWeight: '700',
+                    color: '#475569'
+                  }}>
+                    Total {pendingOrders.length} Pesanan
+                  </span>
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f8fafc', color: '#475569', fontSize: '10.5px', fontWeight: '800', borderBottom: '1px solid #cbd5e1' }}>
+                        <th style={{ padding: '8px 10px', textAlign: 'center', width: '44px' }}>No</th>
+                        <th style={{ padding: '8px 10px', width: '135px' }}>Tanggal</th>
+                        <th style={{ padding: '8px 10px' }}>No. Pesanan &amp; Pembeli</th>
+                        <th style={{ padding: '8px 10px', width: '140px' }}>Status</th>
+                        <th style={{ padding: '8px 10px', textAlign: 'right', width: '135px' }}>Total Gross (Rp)</th>
+                        <th style={{ padding: '8px 10px', textAlign: 'right', width: '135px' }}>Est. Fee (Rp)</th>
+                        <th style={{ padding: '8px 10px', textAlign: 'right', width: '145px' }}>Est. Saldo Cair (Rp)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendingLoading ? (
+                        <tr>
+                          <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>
+                            <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 6px' }} />
+                            <div>Memuat rincian pesanan tertahan...</div>
+                          </td>
+                        </tr>
+                      ) : pendingOrders.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>
+                            Tidak ada pesanan pending yang cocok dengan filter ini.
+                          </td>
+                        </tr>
+                      ) : (
+                        pendingOrders.map((ord, idx) => (
+                          <tr key={ord.id || ord.no_pesanan || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '8px 10px', textAlign: 'center', color: '#64748b' }}>{idx + 1}</td>
+                            <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
+                              {ord.date_formatted || formatDateTimeId(ord.waktu_pesanan)}
+                            </td>
+                            <td style={{ padding: '8px 10px' }}>
+                              <div style={{ fontWeight: '800', color: '#0284c7', fontSize: '12px' }}>
+                                {ord.no_pesanan || '-'}
+                              </div>
+                              <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                                <User size={11} />
+                                <span>{ord.nama_pembeli || '-'}</span>
+                                {ord.no_resi && ord.no_resi !== '-' && (
+                                  <span style={{ fontFamily: 'monospace', color: '#94a3b8', marginLeft: '4px' }}>
+                                    • {ord.no_resi}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ padding: '8px 10px' }}>
+                              <span style={{
+                                padding: '2px 7px',
+                                borderRadius: '5px',
+                                fontSize: '10.5px',
+                                fontWeight: '700',
+                                backgroundColor: '#fef9c3',
+                                color: '#854d0e',
+                                border: '1px solid #fde68a'
+                              }}>
+                                {ord.status_pesanan}
+                              </span>
+                            </td>
+                            <td style={{ padding: '8px 10px', textAlign: 'right', fontFamily: 'monospace', fontWeight: '700', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                              {formatRupiah(ord.gross_amount)}
+                            </td>
+                            <td style={{ padding: '8px 10px', textAlign: 'right', fontFamily: 'monospace', fontWeight: '700', color: '#dc2626', whiteSpace: 'nowrap' }}>
+                              - {formatRupiah(ord.fee_amount)}
+                            </td>
+                            <td style={{ padding: '8px 10px', textAlign: 'right', fontFamily: 'monospace', fontWeight: '800', color: '#92400e', whiteSpace: 'nowrap' }}>
+                              {formatRupiah(ord.pending_amount)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
+            </div>
 
-              {/* Table */}
-              <div style={{ flex: 1, overflow: 'auto', padding: '12px 18px' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left', border: '1px solid #cbd5e1' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#f8fafc', color: '#475569', fontSize: '10.5px', fontWeight: '800', textTransform: 'uppercase' }}>
-                      <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #cbd5e1', width: '42px' }}>NO</th>
-                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>NO. PESANAN</th>
-                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>TANGGAL</th>
-                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>PEMBELI</th>
-                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>STATUS</th>
-                      <th style={{ padding: '7px 8px', border: '1px solid #cbd5e1' }}>KURIR / RESI</th>
-                      <th style={{ padding: '7px 8px', textAlign: 'right', border: '1px solid #cbd5e1' }}>TOTAL</th>
-                      <th style={{ padding: '7px 8px', textAlign: 'right', border: '1px solid #cbd5e1' }}>ESTIMASI CAIR</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredOrders.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} style={{ padding: '28px', textAlign: 'center', color: '#64748b', border: '1px solid #cbd5e1' }}>
-                          Tidak ada pesanan tertahan untuk toko ini.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredOrders.map((ord, idx) => (
-                        <tr key={ord.no_pesanan || idx}>
-                          <td style={{ padding: '6px 8px', textAlign: 'center', color: '#64748b', border: '1px solid #cbd5e1' }}>{idx + 1}</td>
-                          <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: '700', color: '#0284c7', border: '1px solid #cbd5e1' }}>{ord.no_pesanan}</td>
-                          <td style={{ padding: '6px 8px', whiteSpace: 'nowrap', color: '#334155', border: '1px solid #cbd5e1' }}>{formatDateTimeId(ord.waktu_pesanan)}</td>
-                          <td style={{ padding: '6px 8px', fontWeight: '600', color: '#0f172a', border: '1px solid #cbd5e1' }}>{ord.nama_pembeli}</td>
-                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                            <span style={{ padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '700', backgroundColor: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
-                              {ord.status_pesanan}
-                            </span>
-                          </td>
-                          <td style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>
-                            <div style={{ fontWeight: '700', fontSize: '11px', color: '#1e293b' }}>{ord.kurir}</div>
-                            <div style={{ fontSize: '10px', fontFamily: 'monospace', color: '#64748b' }}>{ord.no_resi}</div>
-                          </td>
-                          <td style={{ padding: '6px 8px', textAlign: 'right', color: '#475569', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{formatRupiah(ord.total_harga)}</td>
-                          <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: '800', color: '#d97706', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{formatRupiah(ord.estimasi_cair)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Footer */}
-              <div style={{ padding: '10px 18px', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11.5px', color: '#64748b' }}>
-                <span>Menampilkan <b>{filteredOrders.length}</b> dari <b>{allOrders.length}</b> pesanan berjalan</span>
-                <button
-                  type="button"
-                  onClick={() => setEscrowModalStore(null)}
-                  style={{ padding: '6px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#334155', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
-                >
-                  Tutup
-                </button>
-              </div>
+            {/* Footer Modal */}
+            <div style={{ padding: '10px 18px', borderTop: '1px solid #e2e8f0', backgroundColor: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11.5px', color: '#64748b', flexShrink: 0 }}>
+              <span>Menampilkan <b>{pendingOrders.length}</b> pesanan tertahan</span>
+              <button
+                type="button"
+                onClick={() => setEscrowModalStore(null)}
+                style={{ padding: '6px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#334155', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
+              >
+                Tutup
+              </button>
             </div>
           </div>
-        );
-      })()}
+        </div>
+      )}
 
       {/* ============================================================
           MODAL 2: MUTASI DOMPET PER TOKO

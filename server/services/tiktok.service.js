@@ -513,4 +513,65 @@ export class TiktokService {
     }
     return res;
   }
+
+  // 8. Ambil Finance Statements (TikTok Shop API v202309)
+  async getFinanceTransactions(accessToken, shopCipher, startTime, endTime, pageToken = '') {
+    const path = '/finance/202309/statements';
+    const queryObj = {
+      app_key: this.appKey,
+      timestamp: Math.floor(Date.now() / 1000),
+      shop_cipher: shopCipher,
+      statement_time_ge: startTime,
+      statement_time_lt: endTime,
+      sort_field: 'statement_time',
+      sort_order: 'DESC',
+      page_size: 50
+    };
+    if (pageToken) queryObj.page_token = pageToken;
+
+    const sign = this.generateSignature(path, queryObj);
+    queryObj.sign = sign;
+    queryObj.access_token = accessToken;
+
+    const url = `${this.baseUrl}${path}?${new URLSearchParams(queryObj).toString()}`;
+    const res = await this.request('GET', url, {
+      'x-tts-access-token': accessToken
+    });
+
+    if (res.code !== 0) {
+      throw new Error(`TikTok Finance Statements Error: ${res.message || 'Unknown'} (Code ${res.code})`);
+    }
+    return res.data || {};
+  }
+
+  // 9. Ambil Withdrawal / Settlement Transactions (TikTok Shop API v202309)
+  async getWithdrawalTransactions(accessToken, shopCipher, startTime, endTime, pageToken = '') {
+    const path = '/finance/202309/withdrawals';
+    const queryObj = {
+      app_key: this.appKey,
+      timestamp: Math.floor(Date.now() / 1000),
+      shop_cipher: shopCipher,
+      sort_field: 'create_time',
+      sort_order: 'DESC',
+      page_size: 50,
+      types: 'WITHDRAW,SETTLE,TRANSFER,REVERSE',
+      create_time_ge: startTime,
+      create_time_lt: endTime
+    };
+    if (pageToken) queryObj.page_token = pageToken;
+
+    const sign = this.generateSignature(path, queryObj);
+    queryObj.sign = sign;
+    queryObj.access_token = accessToken;
+
+    const url = `${this.baseUrl}${path}?${new URLSearchParams(queryObj).toString()}`;
+    const res = await this.request('GET', url, {
+      'x-tts-access-token': accessToken
+    });
+
+    if (res.code !== 0) {
+      throw new Error(`TikTok Withdrawals Error: ${res.message || 'Unknown'} (Code ${res.code})`);
+    }
+    return res.data || {};
+  }
 }

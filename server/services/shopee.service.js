@@ -965,13 +965,11 @@ export class ShopeeService {
     return res;
   }
 
-  // 12. Ambil Daftar Transaksi & Saldo Dompet (Seller Wallet) dari Shopee Open API v2
-  async getWalletTransactionList(shopId, accessToken, pageSize = 30) {
+  // 12. Ambil Saldo Dompet (Seller Wallet Balance) langsung dari Shopee Open API v2
+  async getWalletBalance(shopId, accessToken) {
     const sId = String(shopId || '');
     const timestamp = Math.floor(Date.now() / 1000);
-    const createTimeTo = timestamp;
-    const createTimeFrom = timestamp - (30 * 24 * 60 * 60);
-    const path = '/api/v2/payment/get_wallet_transaction_list';
+    const path = '/api/v2/payment/get_wallet_balance';
     const sign = this.generateSignature(path, timestamp, accessToken, sId);
 
     const query = new URLSearchParams({
@@ -979,41 +977,101 @@ export class ShopeeService {
       timestamp: String(timestamp),
       access_token: String(accessToken),
       shop_id: sId,
-      sign,
-      page_no: '0',
-      page_size: String(pageSize),
-      create_time_from: String(createTimeFrom),
-      create_time_to: String(createTimeTo)
+      sign
     });
 
     const url = `${this.baseUrl}${path}?${query.toString()}`;
     const res = await this.requestGet(url, 2);
-    if (res.error && res.error !== '') {
-      throw new Error(`Shopee Wallet Error: ${res.message || res.error}`);
+    if (res.error && res.error !== '' && res.error !== 'OK') {
+      throw new Error(`Shopee Wallet Balance Error: ${res.message || res.error}`);
+    }
+    return res.response || {};
+  }
+
+  // 13. Ambil Daftar Transaksi & Saldo Dompet (Seller Wallet) dari Shopee Open API v2
+  async getWalletTransactionList(shopId, accessToken, pageSize = 100, opts = {}) {
+    const sId = String(shopId || '');
+    const days = Number(opts?.days || 30);
+    const pageNo = Number(opts?.pageNo || 1);
+    const nowTs = Math.floor(Date.now() / 1000);
+    const totalFrom = opts?.dateFrom ? Number(opts.dateFrom) : (nowTs - (days * 24 * 60 * 60));
+    const totalTo = opts?.dateTo ? Number(opts.dateTo) : nowTs;
+
+    // Shopee membatasi 15 hari rentang query per request (sama seperti SyncMarketplaceWallets.php)
+    const chunkSize = 15 * 24 * 3600;
+    const windows = [];
+    let currentStart = totalFrom;
+    while (currentStart < totalTo) {
+      const currentEnd = Math.min(currentStart + chunkSize - 1, totalTo);
+      windows.push({ from: currentStart, to: currentEnd });
+      currentStart = currentEnd + 1;
+    }
+    if (windows.length === 0) {
+      windows.push({ from: totalFrom, to: totalTo });
     }
 
-    const rawList = Array.isArray(res.response?.transaction_list) ? res.response.transaction_list : [];
-    const transactions = rawList.map((tx) => {
-      const amtRaw = Number(tx.amount || 0);
-      const txTab = String(tx.transaction_tab_type || tx.transaction_type || '').toUpperCase();
-      const isOut = amtRaw < 0 || txTab.includes('WITHDRAW') || String(tx.money_flow || '').toUpperCase() === 'MONEY_OUT';
-      const createTs = Number(tx.create_time || 0);
-      const txDate = createTs > 0 ? new Date(createTs * 1000) : new Date();
-      const pad = (n) => String(n).padStart(2, '0');
-      const formattedDate = `${txDate.getFullYear()}-${pad(txDate.getMonth() + 1)}-${pad(txDate.getDate())} ${pad(txDate.getHours())}:${pad(txDate.getMinutes())}:${pad(txDate.getSeconds())}`;
+    const typeMap = {
+      WITHDRAW: 'Penarikan Dana',
+      RECONCILED: 'Pelepasan Dana Pesanan',
+      ADJUSTMENT: 'Penyesuaian Saldo',
+      REFUND: 'Pengembalian Dana',
+      SELLER_PAY: 'Pembayaran Penjual'
+    };
 
-      return {
-        transaction_id: String(tx.transaction_id || tx.order_sn || `SHP-${createTs}-${Math.abs(amtRaw)}`),
-        transaction_date: formattedDate,
-        type: String(tx.transaction_type || (isOut ? 'Penarikan' : 'Pencairan')).slice(0, 95),
-        description: String(tx.reason || tx.description || tx.order_sn || tx.transaction_type || 'Mutasi Dompet Shopee'),
-        amount: Math.abs(amtRaw),
-        direction: isOut ? 'out' : 'in',
-        current_balance: tx.current_balance !== undefined && tx.current_balance !== null ? Number(tx.current_balance) : null,
-        raw_data: JSON.stringify(tx)
-      };
-    });
+    const txById = new Map();
+    const pad = (n) => String(n).padStart(2, '0');
 
+    for (const win of windows) {
+      const timestamp = Math.floor(Date.now() / 1000);
+      const path = '/api/v2/payment/get_wallet_transaction_list';
+      const sign = this.generateSignature(path, timestamp, accessToken, sId);
+
+      const query = new URLSearchParams({
+        partner_id: String(this.partnerId),
+        timestamp: String(timestamp),
+        access_token: String(accessToken),
+        shop_id: sId,
+        sign,
+        page_no: String(pageNo),
+        page_size: String(pageSize),
+        create_time_from: String(win.from),
+        create_time_to: String(win.to)
+      });
+
+      const url = `${this.baseUrl}${path}?${query.toString()}`;
+      const res = await this.requestGet(url, 2);
+      if (res.error && res.error !== '' && res.error !== 'OK') {
+        throw new Error(`Shopee Wallet Error: ${res.message || res.error}`);
+      }
+
+      const rawList = Array.isArray(res.response?.transaction_list) ? res.response.transaction_list : [];
+      for (const tx of rawList) {
+        const amtRaw = Number(tx.amount || 0);
+        const walletTypeRaw = String(tx.wallet_type || tx.transaction_type || '').toUpperCase();
+        const txTab = String(tx.transaction_tab_type || tx.transaction_type || '').toUpperCase();
+        const isOut = amtRaw < 0 || txTab.includes('WITHDRAW') || String(tx.money_flow || '').toUpperCase() === 'MONEY_OUT';
+        const createTs = Number(tx.create_time || 0);
+        const txDate = createTs > 0 ? new Date(createTs * 1000) : new Date();
+        const formattedDate = `${txDate.getFullYear()}-${pad(txDate.getMonth() + 1)}-${pad(txDate.getDate())} ${pad(txDate.getHours())}:${pad(txDate.getMinutes())}:${pad(txDate.getSeconds())}`;
+        const txId = String(tx.transaction_id || tx.order_sn || `SHP-${createTs}-${Math.abs(amtRaw)}`);
+        const mappedType = typeMap[walletTypeRaw] || String(tx.wallet_type || tx.transaction_type || (isOut ? 'Penarikan' : 'Pencairan'));
+
+        txById.set(txId, {
+          transaction_id: txId,
+          transaction_date: formattedDate,
+          type: mappedType.slice(0, 95),
+          description: String(tx.description || tx.reason || tx.order_sn || tx.transaction_type || '—'),
+          amount: Math.abs(amtRaw),
+          direction: amtRaw >= 0 && !isOut ? 'in' : 'out',
+          current_balance: tx.current_balance !== undefined && tx.current_balance !== null ? Number(tx.current_balance) : null,
+          raw_data: JSON.stringify(tx)
+        });
+      }
+    }
+
+    const transactions = Array.from(txById.values()).sort((a, b) =>
+      String(b.transaction_date).localeCompare(String(a.transaction_date))
+    );
     const latestWithBal = transactions.find((t) => t.current_balance !== null);
     return {
       balance: latestWithBal ? Number(latestWithBal.current_balance || 0) : 0,
