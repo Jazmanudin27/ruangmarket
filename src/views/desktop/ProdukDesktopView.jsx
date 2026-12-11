@@ -38,6 +38,7 @@ import {
   RefreshCw,
   ExternalLink,
   Calculator,
+  Lock,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { showConfirm, toastSuccess, toastError } from '../../utils/alert.util';
@@ -46,6 +47,7 @@ import { INITIAL_KATEGORI_DATA } from '../../data/initialKategori';
 import { getActiveCompany, getActiveCompanyCode } from '../../utils/tenant.util';
 import { detectStatusOrder, detectBundleSet, detectSkuInduk } from '../../utils/orderStatus.util';
 import ModalDetailHPP from '../../components/ModalDetailHPP';
+import DeleteAllProductsPinModal from '../../components/DeleteAllProductsPinModal';
 
 const STORAGE_KEY = 'ruangmarket_produk_gamis_v4';
 const KATEGORI_STORAGE_KEY = 'ruangmarket_kategori_v1';
@@ -358,6 +360,7 @@ export default function ProdukView() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [isBatchProcessing, setIsBatchProcessing] = useState(false);
   const [processMessage, setProcessMessage] = useState('Memproses...');
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
 
   // Modals state
   const [selectedProduk, setSelectedProduk] = useState(null);
@@ -2424,6 +2427,36 @@ export default function ProdukView() {
           >
             <Upload size={13} />
             <span>Import / Update SKU</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowDeleteAllModal(true)}
+            title="Hapus semua produk marketplace dan/atau master produk (memerlukan PIN)"
+            style={{
+              height: '30px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '5px',
+              padding: '0 12px',
+              borderRadius: '6px',
+              border: 'none',
+              backgroundColor: '#dc2626',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: '700',
+              lineHeight: 1,
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.15)',
+              transition: 'all 0.15s ease'
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#b91c1c'}
+            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#dc2626'}
+          >
+            <Trash2 size={13} />
+            <Lock size={11} />
+            <span>Hapus Semua</span>
           </button>
 
           <button
@@ -6712,6 +6745,21 @@ export default function ProdukView() {
           }}
         />
       )}
+
+      {/* Modal Hapus Semua Produk dengan PIN */}
+      <DeleteAllProductsPinModal
+        isOpen={showDeleteAllModal}
+        onClose={() => setShowDeleteAllModal(false)}
+        defaultScope="master"
+        companyCode={activeCompany?.code || 'RSG'}
+        onDeleted={() => {
+          setSelectedIds([]);
+          setActiveGroupSkuInduk(null);
+          setSkuIndukOptions([]);
+          setCurrentPage(1);
+          loadMasterProduk(1, entriesPerPage);
+        }}
+      />
 
     </div>
   );

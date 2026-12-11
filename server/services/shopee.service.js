@@ -4,9 +4,19 @@ import '../config/env.js';
 
 export class ShopeeService {
   constructor(config = {}) {
-    this.partnerId = Number(config.partnerId || process.env.SHOPEE_PARTNER_ID || 2036279);
-    this.partnerKey = config.partnerKey || process.env.SHOPEE_PARTNER_KEY || 'shpk59526e67746975637544656f774b525973634654617446624f6867646677';
-    this.baseUrl = config.baseUrl || process.env.SHOPEE_BASE_URL || 'https://partner.shopeemobile.com';
+    const cleanEnv = (v) => String(v || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+    const rawPartnerId = config.partnerId || process.env.SHOPEE_PARTNER_ID || process.env.SHOPEE_LIVE_PARTNER_ID || 2036279;
+    const rawPartnerKey =
+      config.partnerKey ||
+      process.env.SHOPEE_PARTNER_KEY ||
+      process.env.SHOPEE_LIVE_PARTNER_KEY ||
+      process.env.SHOPEE_PARTNER_SECRET ||
+      'shpk59526e67746975637544656f774b525973634654617446624f6867646677';
+    const rawBaseUrl = config.baseUrl || process.env.SHOPEE_BASE_URL || 'https://partner.shopeemobile.com';
+
+    this.partnerId = Number(cleanEnv(rawPartnerId)) || 2036279;
+    this.partnerKey = cleanEnv(rawPartnerKey);
+    this.baseUrl = cleanEnv(rawBaseUrl);
   }
 
   // 1. Generate Signature Shopee HMAC-SHA256
@@ -225,7 +235,12 @@ export class ShopeeService {
     const keyName = isMerchant ? 'merchant_id' : 'shop_id';
 
     if (res.error && res.error !== '') {
-      throw new Error(`Shopee Refresh Token Error (${keyName}): ${res.message || res.error}`);
+      const errDetail = res.message || res.error;
+      const isWrongSign = /error_sign|wrong sign/i.test(`${res.error} ${errDetail}`);
+      const hint = isWrongSign
+        ? ` (Cek SHOPEE_PARTNER_ID=${this.partnerId} & SHOPEE_PARTNER_KEY length=${this.partnerKey.length} di .env — pastikan sama persis dg .env Laravel & tidak terpotong)`
+        : '';
+      throw new Error(`Shopee Refresh Token Error (${keyName}): ${errDetail}${hint}`);
     }
 
     return res;

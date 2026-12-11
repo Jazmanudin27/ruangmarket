@@ -17,11 +17,13 @@ import {
   Link2,
   UploadCloud,
   RefreshCw,
-  Sparkles
+  Sparkles,
+  Lock
 } from 'lucide-react';
 import { showConfirm, toastSuccess, toastError } from '../../utils/alert.util';
 import { getActiveCompany } from '../../utils/tenant.util';
 import { detectStatusOrder } from '../../utils/orderStatus.util';
+import DeleteAllProductsPinModal from '../../components/DeleteAllProductsPinModal';
 
 const STOP_WORDS = new Set(['dan', 'yang', 'size', 'pcs', 'untuk', 'the', 'set', 'pre', 'order', 'preorder', 'po', 'baju', 'seragam']);
 
@@ -283,6 +285,7 @@ export default function ProdukMarketplaceDesktopView({ onNavigate }) {
   const [isBatchProcessing, setIsBatchProcessing] = useState(false);
   const [detailItem, setDetailItem] = useState(null);
   const [skuRemapModal, setSkuRemapModal] = useState(null);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
 
   useEffect(() => {
     const handleCompanyChange = () => setActiveCompany(getActiveCompany());
@@ -823,25 +826,50 @@ export default function ProdukMarketplaceDesktopView({ onNavigate }) {
           </div>
         </div>
 
-        {/* Global Action: Tombol Jadikan Master Produk Massal (Bahkan tanpa checklist) */}
-        {tabCounts.belum_dimapping > 0 && (
+        {/* Global Action: Tombol Jadikan Master Produk Massal + Hapus Semua */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {tabCounts.belum_dimapping > 0 && (
+            <button
+              type="button"
+              className="btn btn-success"
+              style={{
+                padding: '7px 14px',
+                fontSize: '12px',
+                fontWeight: '800',
+                boxShadow: '0 2px 6px rgba(16, 185, 129, 0.35)'
+              }}
+              onClick={() => handleBatchImportToMaster(true)}
+              disabled={isBatchProcessing}
+              title="Salin SEMUA produk yang belum terhubung ke Master Data ERP sekaligus"
+            >
+              <ArrowRight size={14} />
+              <span>{isBatchProcessing ? 'Memproses...' : `Jadikan Semua ke Master (${tabCounts.belum_dimapping})`}</span>
+            </button>
+          )}
           <button
             type="button"
-            className="btn btn-success"
+            className="btn"
             style={{
-              padding: '7px 14px',
+              padding: '7px 13px',
               fontSize: '12px',
               fontWeight: '800',
-              boxShadow: '0 2px 6px rgba(16, 185, 129, 0.35)'
+              backgroundColor: '#dc2626',
+              color: '#ffffff',
+              border: '1px solid rgba(255,255,255,0.28)',
+              boxShadow: '0 2px 6px rgba(185, 28, 28, 0.35)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
             }}
-            onClick={() => handleBatchImportToMaster(true)}
+            onClick={() => setShowDeleteAllModal(true)}
             disabled={isBatchProcessing}
-            title="Salin SEMUA produk yang belum terhubung ke Master Data ERP sekaligus"
+            title="Hapus semua produk marketplace dan/atau master produk (memerlukan PIN)"
           >
-            <ArrowRight size={14} />
-            <span>{isBatchProcessing ? 'Memproses...' : `Jadikan Semua ke Master (${tabCounts.belum_dimapping})`}</span>
+            <Trash2 size={14} />
+            <Lock size={12} />
+            <span>Hapus Semua</span>
           </button>
-        )}
+        </div>
       </div>
 
       {/* 2. FILTER TABS */}
@@ -1718,6 +1746,19 @@ export default function ProdukMarketplaceDesktopView({ onNavigate }) {
           </div>
         );
       })()}
+
+      <DeleteAllProductsPinModal
+        isOpen={showDeleteAllModal}
+        onClose={() => setShowDeleteAllModal(false)}
+        defaultScope="marketplace"
+        companyCode={activeCompany?.code || 'RSG'}
+        onDeleted={() => {
+          setSelectedIds([]);
+          setCurrentPage(1);
+          loadMarketplaceProducts(1, entriesPerPage);
+          loadMasterSkus();
+        }}
+      />
 
     </div>
   );

@@ -1,5 +1,16 @@
+import crypto from 'crypto';
 import { sendJson, parseJsonBody } from '../utils/response.js';
 import { detectSkuInduk } from '../utils/autoDetector.util.js';
+
+function verifyDeleteAllPin(rawInput) {
+  const expectedPin = String(process.env.DELETE_ALL_PIN || '123456').trim();
+  const given = String(rawInput ?? '').trim();
+  if (!given || !expectedPin) return false;
+  const bufA = Buffer.from(given, 'utf8');
+  const bufB = Buffer.from(expectedPin, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 let skuColumnsEnsured = false;
 async function ensureSkuColumns(pool) {
@@ -69,6 +80,131 @@ function buildProductBaseFilters({ kodePerusahaan, channel, toko, search }) {
 }
 
 export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, shopeeService, tiktokService }) {
+  // 00a. Summary jumlah produk Marketplace & Master sebelum hapus massal
+  if (pathname === '/api/marketplace/products/delete-all-summary' && req.method === 'GET') {
+    try {
+      const kodePerusahaan = String(urlObj.searchParams.get('kode_perusahaan') || 'RSG').trim();
+      const [[mktRow]] = await pool.query(
+        'SELECT COUNT(*) AS cnt FROM produk_marketplace WHERE kode_perusahaan IS NULL OR kode_perusahaan = ?',
+        [kodePerusahaan]
+      );
+      const [[masterRow]] = await pool.query(
+        'SELECT COUNT(*) AS cnt FROM produk_master WHERE kode_perusahaan IS NULL OR kode_perusahaan = ?',
+        [kodePerusahaan]
+      );
+      sendJson(res, 200, {
+        status: 'success',
+        kode_perusahaan: kodePerusahaan,
+        marketplace_count: Number(mktRow?.cnt || 0),
+        master_count: Number(masterRow?.cnt || 0)
+      });
+      return true;
+    } catch (err) {
+      sendJson(res, 500, { status: 'error', message: err.message });
+      return true;
+    }
+  }
+
+  // 00b. Hapus Semua Produk Marketplace / Master / Keduanya (Wajib Verifikasi PIN Server-Side)
+  if (
+    (pathname === '/api/marketplace/products/delete-all' ||
+      pathname === '/api/marketplace/master/delete-all' ||
+      pathname === '/api/produk/master/delete-all') &&
+    req.method === 'POST'
+  ) {
+    try {
+      const body = await parseJsonBody(req);
+      const pin = body?.pin;
+      const scope = String(body?.scope || '').trim().toLowerCase();
+      const kodePerusahaan = String(body?.kode_perusahaan || 'RSG').trim();
+
+      if (!['marketplace', 'master', 'both'].includes(scope)) {
+        sendJson(res, 400, {
+          status: 'error',
+          message: 'Scope penghapusan tidak valid (marketplace, master, atau both)'
+        });
+        return true;
+      }
+
+      if (!String(pin ?? '').trim()) {
+        sendJson(res, 400, { status: 'error', message: 'PIN keamanan wajib diisi' });
+        return true;
+      }
+
+      if (!verifyDeleteAllPin(pin)) {
+        sendJson(res, 403, { status: 'error', message: 'PIN salah! Penghapusan dibatalkan.' });
+        return true;
+      }
+
+      if (scope === 'master') {
+        await ensureSkuColumns(pool);
+      }
+
+      const conn = await pool.getConnection();
+      let deletedMarketplace = 0;
+      let deletedMaster = 0;
+
+      try {
+        await conn.beginTransaction();
+        const whereClause = '(kode_perusahaan IS NULL OR kode_perusahaan = ?)';
+
+        if (scope === 'marketplace' || scope === 'both') {
+          const [resMkt] = await conn.query(
+            `DELETE FROM produk_marketplace WHERE ${whereClause}`,
+            [kodePerusahaan]
+          );
+          deletedMarketplace = Number(resMkt?.affectedRows || 0);
+        }
+
+        if (scope === 'master' || scope === 'both') {
+          const [resMaster] = await conn.query(
+            `DELETE FROM produk_master WHERE ${whereClause}`,
+            [kodePerusahaan]
+          );
+          deletedMaster = Number(resMaster?.affectedRows || 0);
+
+          if (scope === 'master') {
+            await conn.query(
+              `UPDATE produk_marketplace SET status_mapping = 'Belum Dimapping', kode_sku_master = NULL WHERE ${whereClause}`,
+              [kodePerusahaan]
+            );
+          }
+        }
+
+        await conn.commit();
+      } catch (txErr) {
+        try {
+          await conn.rollback();
+        } catch (_) {}
+        throw txErr;
+      } finally {
+        conn.release();
+      }
+
+      let message = '';
+      if (scope === 'marketplace') {
+        message = `Berhasil menghapus ${deletedMarketplace.toLocaleString('id-ID')} produk marketplace.`;
+      } else if (scope === 'master') {
+        message = `Berhasil menghapus ${deletedMaster.toLocaleString('id-ID')} master produk (status mapping marketplace direset).`;
+      } else {
+        message = `Berhasil menghapus ${deletedMarketplace.toLocaleString('id-ID')} produk marketplace & ${deletedMaster.toLocaleString('id-ID')} master produk.`;
+      }
+
+      sendJson(res, 200, {
+        status: 'success',
+        scope,
+        kode_perusahaan: kodePerusahaan,
+        deleted_marketplace: deletedMarketplace,
+        deleted_master: deletedMaster,
+        message
+      });
+      return true;
+    } catch (err) {
+      sendJson(res, 500, { status: 'error', message: err.message });
+      return true;
+    }
+  }
+
   // 0a. Lightweight endpoint untuk daftar opsi Master SKU (pencarian cepat)
   if (pathname === '/api/marketplace/master-sku-options' && req.method === 'GET') {
     try {
@@ -659,7 +795,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, s
 
   // 4. Shopee Products Sync API
   if (pathname === '/api/marketplace/shopee/products' && req.method === 'GET') {
-    const shopId = urlObj.searchParams.get('shop_id') || '1030191310';
+    let shopId = urlObj.searchParams.get('shop_id') || '1030191310';
     let shopName = urlObj.searchParams.get('shop_name') || '';
     let accessToken = urlObj.searchParams.get('access_token');
     const limit = parseInt(urlObj.searchParams.get('limit')) || 100;
@@ -667,10 +803,11 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, s
     try {
       let refreshToken = null;
       const [storeRows] = await pool.query(
-        'SELECT nama_toko, token_akses, token_refresh FROM toko_marketplace WHERE id_toko = ? OR id = ? LIMIT 1', 
+        'SELECT id_toko, nama_toko, token_akses, token_refresh FROM toko_marketplace WHERE id_toko = ? OR id = ? LIMIT 1', 
         [shopId, shopId]
       );
       if (storeRows.length > 0) {
+        shopId = storeRows[0].id_toko || shopId;
         shopName = shopName || storeRows[0].nama_toko;
         accessToken = storeRows[0].token_akses || accessToken;
         refreshToken = storeRows[0].token_refresh;
