@@ -22,7 +22,8 @@ import {
   Search,
   Filter,
   Boxes,
-  RotateCw
+  RotateCw,
+  KeyRound
 } from 'lucide-react';
 import { toastSuccess, toastError, showConfirm } from '../../utils/alert.util';
 import { getActiveCompany } from '../../utils/tenant.util';
@@ -40,6 +41,8 @@ export default function MarketplaceView({ onBack, onNavigate }) {
   const [entriesPerPage, setEntriesPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [syncLoading, setSyncLoading] = useState(null); // { type: 'produk' | 'pesanan', title: '', shopName: '', elapsed: 0 }
+  const [refreshingTokenId, setRefreshingTokenId] = useState(null);
+  const [isRefreshingAllTokens, setIsRefreshingAllTokens] = useState(false);
 
   useEffect(() => {
     const handleCompanyChange = () => {
@@ -84,10 +87,10 @@ export default function MarketplaceView({ onBack, onNavigate }) {
           cipher: d.cipher,
           accessToken: d.accessToken,
           refreshToken: d.refreshToken,
-          expiresAt: d.expiresAt,
-          connectedAt: d.connectedAt || '28 Okt 2026',
-          lastSyncAt: d.lastSyncAt || '28 Okt 2026',
-          status: d.status || 'Active (Connected)',
+          expiresAt: d.expiresAtFormatted || d.expiresAt || '',
+          connectedAt: d.connectedAt || '-',
+          lastSyncAt: d.lastSyncAt || d.connectedAt || '-',
+          status: d.status || 'Aktif (Terhubung)',
           deliveryType: 'DROP_OFF',
           autoSyncStok: Boolean(d.autoSyncStok)
         }));
@@ -111,39 +114,112 @@ export default function MarketplaceView({ onBack, onNavigate }) {
     } catch (e) {}
   }, [connectedStores]);
 
-  // Cek apakah ada query param callback dari marketplace (misal ?code=...&shop_id=...)
+  // Cek apakah ada callback OAuth (hasil redirect backend auth_status atau raw code SPA fallback)
   useEffect(() => {
     try {
-      const urlParams = new URLSearchParams(window.location.search || window.location.hash.split('?')[1] || '');
-      const code = urlParams.get('code');
-      const shopId = urlParams.get('shop_id');
-      const channel = urlParams.get('channel');
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const hashQuery = window.location.hash.includes('?') ? window.location.hash.split('?')[1] : '';
+      const hashParams = new URLSearchParams(hashQuery);
+
+      const authStatus = hashParams.get('auth_status') || searchParams.get('auth_status');
+      const channel = hashParams.get('channel') || searchParams.get('channel');
+      const shopId = hashParams.get('shop_id') || searchParams.get('shop_id');
+      const shopName = hashParams.get('shop_name') || searchParams.get('shop_name');
+      const msg = hashParams.get('msg') || searchParams.get('msg');
+      const code = hashParams.get('code') || searchParams.get('code');
+
+      if (authStatus === 'success') {
+        toastSuccess(`Otorisasi ${shopName || channel?.toUpperCase() || 'Toko'} berhasil disimpan ke database!`);
+        window.history.replaceState(null, '', '/#marketplace');
+        setViewMode('list');
+        loadStoresFromDb();
+        return;
+      }
+
+      if (authStatus === 'error') {
+        toastError(msg || 'Gagal menghubungkan ulang toko marketplace');
+        window.history.replaceState(null, '', '/#marketplace');
+        return;
+      }
 
       if (code) {
         const detectedChannel = channel || (shopId ? 'shopee' : 'tiktok');
-        const channelName = detectedChannel === 'shopee' ? 'Shopee Marketplace' : 'TikTok Shop';
-        toastSuccess(`Otorisasi ${channelName} Berhasil! Code: ${code.substring(0, 8)}...`);
-
-        const newStore = {
-          id: `tk_${detectedChannel}_${Date.now()}`,
-          channel: detectedChannel,
-          channelName,
-          shopName: detectedChannel === 'shopee' ? `Ruang Seragam Shopee (${shopId || 'Auto'})` : `Ruang Seragam TikTok Shop`,
-          shopId: shopId || `TK_${Date.now().toString().slice(-6)}`,
-          connectedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-          status: 'Active',
-          autoSyncStok: true,
-          authCode: code
-        };
-
-        setConnectedStores(prev => {
-          if (prev.some(s => s.shopId === newStore.shopId)) return prev;
-          return [newStore, ...prev];
-        });
-        setViewMode('list');
+        fetch('/api/marketplace/auth/exchange-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            channel: detectedChannel,
+            code,
+            shop_id: shopId,
+            kode_perusahaan: activeCompany?.code || 'RSG'
+          })
+        })
+          .then((res) => res.json())
+          .then((json) => {
+            if (json?.status === 'success') {
+              toastSuccess(`Token ${json.shopName || detectedChannel} berhasil diperbarui!`);
+              loadStoresFromDb();
+            } else {
+              toastError(json?.message || 'Gagal menukar code otorisasi menjadi token');
+            }
+          })
+          .catch((err) => toastError(`Gagal exchange token: ${err.message}`))
+          .finally(() => {
+            window.history.replaceState(null, '', '/#marketplace');
+            setViewMode('list');
+          });
       }
     } catch (e) {}
   }, []);
+
+  // Tarik / Refresh Token 1 Toko via Shopee/TikTok Refresh Token API
+  const handleRefreshToken = async (store) => {
+    setRefreshingTokenId(store.id);
+    try {
+      const res = await fetch(`/api/marketplace/stores/${encodeURIComponent(store.id)}/refresh-token`, {
+        method: 'POST'
+      });
+      const json = await res.json();
+      if (!res.ok || json?.status !== 'success') {
+        throw new Error(json?.message || 'Gagal refresh token');
+      }
+      toastSuccess(json.message || `Token ${store.shopName} berhasil ditarik!`);
+      await loadStoresFromDb();
+    } catch (err) {
+      toastError(`${err.message} — silakan klik "Hubungkan Ulang" jika token sudah kadaluarsa.`);
+    } finally {
+      setRefreshingTokenId(null);
+    }
+  };
+
+  // Tarik / Refresh Semua Token Toko sekaligus
+  const handleRefreshAllTokens = async () => {
+    setIsRefreshingAllTokens(true);
+    try {
+      const res = await fetch('/api/marketplace/stores/refresh-all-tokens', {
+        method: 'POST'
+      });
+      const json = await res.json();
+      if (!res.ok || json?.status !== 'success') {
+        throw new Error(json?.message || 'Gagal menarik semua token');
+      }
+      await loadStoresFromDb();
+      if (json.failed_count > 0 && json.success_count === 0) {
+        toastError(json.message || 'Semua toko gagal refresh token — gunakan Hubungkan Ulang.');
+      } else {
+        toastSuccess(json.message || 'Refresh semua token selesai');
+      }
+    } catch (err) {
+      toastError(`Gagal tarik semua token: ${err.message}`);
+    } finally {
+      setIsRefreshingAllTokens(false);
+    }
+  };
+
+  // Hubungkan Ulang Toko via OAuth Resmi Marketplace (Tab Baru)
+  const handleReconnectStore = (store) => {
+    handleConnectMarketplace(store.channel || 'shopee');
+  };
 
   // Request OAuth URL dari endpoint Vite middleware
   const handleConnectMarketplace = async (channelKey) => {
@@ -765,6 +841,17 @@ export default function MarketplaceView({ onBack, onNavigate }) {
 
       {/* VIEW MODE: LIST (DAFTAR TOKO TERHUBUNG - GAYA DATA INDUK PRODUK & VARIAN STOK) */}
       {viewMode === 'list' && (() => {
+        const isStoreActive = (status) => {
+          const s = String(status || '').toLowerCase();
+          return (
+            (s.includes('aktif') || s.includes('active') || s.includes('terhubung') || s.includes('connected')) &&
+            !s.includes('kadaluarsa') &&
+            !s.includes('expired') &&
+            !s.includes('putus') &&
+            !s.includes('nonaktif')
+          );
+        };
+
         // Filter logic
         const filteredStores = connectedStores.filter(store => {
           const matchQuery = !searchQuery || 
@@ -774,8 +861,8 @@ export default function MarketplaceView({ onBack, onNavigate }) {
           
           const matchChannel = channelFilter === 'all' || store.channel === channelFilter;
           const matchStatus = statusFilter === 'all' || 
-            (statusFilter === 'active' && store.status?.toLowerCase().includes('active')) ||
-            (statusFilter === 'inactive' && !store.status?.toLowerCase().includes('active'));
+            (statusFilter === 'active' && isStoreActive(store.status)) ||
+            (statusFilter === 'inactive' && !isStoreActive(store.status));
 
           return matchQuery && matchChannel && matchStatus;
         });
@@ -783,7 +870,7 @@ export default function MarketplaceView({ onBack, onNavigate }) {
         const totalStores = connectedStores.length;
         const totalShopee = connectedStores.filter(s => s.channel === 'shopee').length;
         const totalTiktok = connectedStores.filter(s => s.channel === 'tiktok').length;
-        const totalActive = connectedStores.filter(s => s.status?.toLowerCase().includes('active')).length;
+        const totalActive = connectedStores.filter(s => isStoreActive(s.status)).length;
 
         const totalPages = Math.ceil(filteredStores.length / entriesPerPage) || 1;
         const paginatedStores = filteredStores.slice((currentPage - 1) * entriesPerPage, currentPage * entriesPerPage);
@@ -895,6 +982,32 @@ export default function MarketplaceView({ onBack, onNavigate }) {
 
               {/* Action Tarik Massal di Bar Tab */}
               <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  disabled={isRefreshingAllTokens}
+                  onClick={handleRefreshAllTokens}
+                  title="Perbarui token semua toko Shopee & TikTok via Refresh Token API"
+                  style={{
+                    height: '28px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '0 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #fde047',
+                    backgroundColor: '#fefce8',
+                    color: '#a16207',
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    cursor: isRefreshingAllTokens ? 'wait' : 'pointer',
+                    opacity: isRefreshingAllTokens ? 0.7 : 1
+                  }}
+                  onMouseEnter={(e) => { if (!isRefreshingAllTokens) e.currentTarget.style.backgroundColor = '#fef9c3'; }}
+                  onMouseLeave={(e) => { if (!isRefreshingAllTokens) e.currentTarget.style.backgroundColor = '#fefce8'; }}
+                >
+                  {isRefreshingAllTokens ? <RefreshCw size={12} className="animate-spin" /> : <KeyRound size={12} />}
+                  <span>{isRefreshingAllTokens ? 'Menarik Token...' : 'Tarik Semua Token'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => toastSuccess('Semua toko telah tersinkronisasi')}
@@ -1056,7 +1169,7 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                       <th style={{ padding: '8px 10px' }}>Waktu Terhubung</th>
                       <th style={{ padding: '8px 10px', textAlign: 'center' }}>Sync Otomatis</th>
                       <th style={{ padding: '8px 10px', textAlign: 'center' }}>Status API</th>
-                      <th style={{ padding: '8px 10px', textAlign: 'center', width: '220px' }}>Aksi Sinkronisasi</th>
+                      <th style={{ padding: '8px 10px', textAlign: 'center', minWidth: '340px' }}>Aksi Sinkronisasi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1072,6 +1185,8 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                       paginatedStores.map((item, idx) => {
                         const rowNum = (currentPage - 1) * entriesPerPage + idx + 1;
                         const isShopee = item.channel === 'shopee';
+                        const activeRow = isStoreActive(item.status);
+                        const isRefreshingRow = refreshingTokenId === item.id;
 
                         return (
                           <tr
@@ -1172,18 +1287,72 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                                 borderRadius: '12px',
                                 fontSize: '10.5px',
                                 fontWeight: '700',
-                                backgroundColor: '#e0f2fe',
-                                color: '#0369a1',
-                                border: '1px solid #bae6fd'
+                                backgroundColor: activeRow ? '#e0f2fe' : '#fee2e2',
+                                color: activeRow ? '#0369a1' : '#dc2626',
+                                border: activeRow ? '1px solid #bae6fd' : '1px solid #fecaca'
                               }}>
-                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#0284c7' }} />
-                                <span>{item.status || 'Active'}</span>
+                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: activeRow ? '#0284c7' : '#dc2626' }} />
+                                <span>{item.status || 'Aktif (Terhubung)'}</span>
                               </span>
                             </td>
 
                             {/* Action Buttons */}
                             <td style={{ padding: '7px 10px', textAlign: 'center' }}>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                                <button
+                                  type="button"
+                                  disabled={isRefreshingRow}
+                                  title="Tarik / Perbarui Access Token toko ini menggunakan Refresh Token"
+                                  onClick={() => handleRefreshToken(item)}
+                                  style={{
+                                    height: '26px',
+                                    padding: '0 8px',
+                                    borderRadius: '5px',
+                                    border: '1px solid #fde047',
+                                    backgroundColor: '#fefce8',
+                                    color: '#a16207',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    cursor: isRefreshingRow ? 'wait' : 'pointer',
+                                    opacity: isRefreshingRow ? 0.7 : 1,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    transition: 'all 0.12s ease'
+                                  }}
+                                  onMouseEnter={(e) => { if (!isRefreshingRow) e.currentTarget.style.backgroundColor = '#fef9c3'; }}
+                                  onMouseLeave={(e) => { if (!isRefreshingRow) e.currentTarget.style.backgroundColor = '#fefce8'; }}
+                                >
+                                  {isRefreshingRow ? <RefreshCw size={11} className="animate-spin" /> : <KeyRound size={11} />}
+                                  <span>{isRefreshingRow ? 'Proses...' : 'Tarik Token'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  title={`Hubungkan ulang otorisasi ${isShopee ? 'Shopee' : 'TikTok Shop'} toko ini via OAuth resmi`}
+                                  onClick={() => handleReconnectStore(item)}
+                                  style={{
+                                    height: '26px',
+                                    padding: '0 8px',
+                                    borderRadius: '5px',
+                                    border: '1px solid #ddd6fe',
+                                    backgroundColor: '#f5f3ff',
+                                    color: '#6d28d9',
+                                    fontSize: '11px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    transition: 'all 0.12s ease'
+                                  }}
+                                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ede9fe'}
+                                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#f5f3ff'}
+                                >
+                                  <Link2 size={11} />
+                                  <span>Hubungkan Ulang</span>
+                                </button>
+
                                 <button
                                   type="button"
                                   title="Tarik Seluruh Katalog Produk Toko Ini"

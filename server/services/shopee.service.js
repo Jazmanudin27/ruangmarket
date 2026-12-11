@@ -203,6 +203,32 @@ export class ShopeeService {
     return res;
   }
 
+  async getShopInfo(shopId, accessToken) {
+    const path = '/api/v2/shop/get_shop_info';
+    const timestamp = Math.floor(Date.now() / 1000);
+    const sId = String(shopId);
+    const sign = this.generateSignature(path, timestamp, accessToken, sId);
+
+    const query = new URLSearchParams({
+      partner_id: this.partnerId,
+      timestamp,
+      access_token: accessToken,
+      shop_id: sId,
+      sign
+    });
+
+    const url = `${this.baseUrl}${path}?${query.toString()}`;
+    const res = await this.requestGet(url);
+    if (res.error && res.error !== '') {
+      throw new Error(`Shopee Shop Info Error: ${res.message || res.error}`);
+    }
+    return {
+      shop_name: res.shop_name || '',
+      status: res.status || '',
+      raw: res
+    };
+  }
+
   // 2. Refresh Token Shopee jika access_token sudah expired (Mendukung shop_id atau merchant_id)
   async refreshAccessToken(refreshToken, id, isMerchant = false) {
     const path = '/api/v2/auth/access_token/get';
