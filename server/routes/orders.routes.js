@@ -1,6 +1,12 @@
 import { PDFDocument } from 'pdf-lib';
 import { sendJson, parseJsonBody } from '../utils/response.js';
 import { deductWarehouseStock } from './penitipan-barang.routes.js';
+import {
+  formatMysqlDateTime,
+  fetchLiveLaravelToken,
+  mirrorTokenToLocal,
+  syncRefreshedTokenToLaravel
+} from '../utils/laravelToken.util.js';
 
 export async function handleOrdersRoutes(req, res, pathname, urlObj, { pool, laravelPool, shopeeService, tiktokService }) {
   // Pastikan kolom status_kemas dkk tersedia di tabel pesanan_marketplace
@@ -1078,17 +1084,32 @@ export async function handleOrdersRoutes(req, res, pathname, urlObj, { pool, lar
 
   // 7. Shopee Orders Sync API
   if (pathname === '/api/marketplace/shopee/orders' && req.method === 'GET') {
-    const shopId = urlObj.searchParams.get('shop_id') || '1030191310';
+    let shopId = urlObj.searchParams.get('shop_id') || '1030191310';
     let accessToken = urlObj.searchParams.get('access_token');
 
     try {
       let refreshToken = null;
       let shopName = 'Koperasi Sahabat Anak Bangsa';
-      const [storeRows] = await pool.query('SELECT nama_toko, token_akses, token_refresh FROM toko_marketplace WHERE id_toko = ?', [shopId]);
+      const [storeRows] = await pool.query(
+        'SELECT id_toko, nama_toko, token_akses, token_refresh FROM toko_marketplace WHERE id_toko = ? OR id = ? LIMIT 1',
+        [shopId, shopId]
+      );
       if (storeRows.length > 0) {
+        shopId = storeRows[0].id_toko || shopId;
         accessToken = storeRows[0].token_akses || accessToken;
         refreshToken = storeRows[0].token_refresh;
         shopName = storeRows[0].nama_toko || shopName;
+      }
+
+      const liveTok = await fetchLiveLaravelToken(laravelPool, {
+        channel: 'shopee',
+        shopId,
+        shopName
+      });
+      if (liveTok?.accessToken) {
+        accessToken = liveTok.accessToken;
+        refreshToken = liveTok.refreshToken || refreshToken;
+        mirrorTokenToLocal(pool, shopId, 'shopee', liveTok);
       }
 
       console.log(`[Shopee] Syncing orders for shopId: ${shopId}...`);
@@ -1103,12 +1124,19 @@ export async function handleOrdersRoutes(req, res, pathname, urlObj, { pool, lar
           if (ref && ref.access_token) {
             accessToken = ref.access_token;
             refreshToken = ref.refresh_token || refreshToken;
+            const expiresAt = formatMysqlDateTime(new Date(Date.now() + Number(ref.expire_in || 14400) * 1000));
             
             await pool.query(`
               UPDATE toko_marketplace 
-              SET token_akses = ?, token_refresh = ?, diperbarui_pada = CURRENT_TIMESTAMP 
+              SET token_akses = ?, token_refresh = ?, kadaluarsa_pada = ?, status_koneksi = 'Aktif (Terhubung)', diperbarui_pada = CURRENT_TIMESTAMP 
               WHERE id_toko = ?
-            `, [accessToken, refreshToken, shopId]);
+            `, [accessToken, refreshToken, expiresAt, shopId]);
+
+            syncRefreshedTokenToLaravel(laravelPool, liveTok?.laravel_store_id, {
+              accessToken,
+              refreshToken,
+              expiresAt
+            });
 
             console.log('[Shopee] Token berhasil di-refresh dan disimpan ke MySQL!');
             orders = await shopeeService.syncOrders(shopId, accessToken, shopName);
@@ -1221,6 +1249,19 @@ export async function handleOrdersRoutes(req, res, pathname, urlObj, { pool, lar
         storeId = matchedStore.id;
       }
 
+      const liveTok = await fetchLiveLaravelToken(laravelPool, {
+        channel: 'tiktok',
+        shopId: matchedStore?.id_toko,
+        shopCipher,
+        shopName
+      });
+      if (liveTok?.accessToken) {
+        accessToken = liveTok.accessToken;
+        shopCipher = liveTok.shopCipher || shopCipher;
+        refreshToken = liveTok.refreshToken || refreshToken;
+        mirrorTokenToLocal(pool, storeId || matchedStore?.id_toko, 'tiktok', liveTok);
+      }
+
       console.log(`[TikTok] Syncing orders for shop: ${shopName} (Cipher: ${shopCipher})...`);
       let orders = [];
 
@@ -1234,13 +1275,20 @@ export async function handleOrdersRoutes(req, res, pathname, urlObj, { pool, lar
           if (refreshed?.access_token) {
             accessToken = refreshed.access_token;
             refreshToken = refreshed.refresh_token || refreshToken;
+            const rawExp = Number(refreshed.access_token_expire_in || 86400);
+            const expDate = rawExp > 1000000000 ? new Date(rawExp * 1000) : new Date(Date.now() + rawExp * 1000);
+            const expiresAt = formatMysqlDateTime(expDate);
             if (storeId) {
-              await pool.query('UPDATE toko_marketplace SET token_akses = ?, token_refresh = ? WHERE id = ?', [
-                accessToken,
-                refreshToken,
-                storeId
-              ]);
+              await pool.query(
+                "UPDATE toko_marketplace SET token_akses = ?, token_refresh = ?, kadaluarsa_pada = ?, status_koneksi = 'Aktif (Terhubung)' WHERE id = ?",
+                [accessToken, refreshToken, expiresAt, storeId]
+              );
             }
+            syncRefreshedTokenToLaravel(laravelPool, liveTok?.laravel_store_id, {
+              accessToken,
+              refreshToken,
+              expiresAt
+            });
             orders = await tiktokService.syncOrders(accessToken, shopCipher, shopName);
           } else {
             throw syncErr;

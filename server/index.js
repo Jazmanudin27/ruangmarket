@@ -3,6 +3,12 @@ import { ShopeeService } from './services/shopee.service.js';
 import { TiktokService } from './services/tiktok.service.js';
 import { pool, laravelPool, initDb } from './config/db.js';
 import { sendJson } from './utils/response.js';
+import {
+  formatMysqlDateTime,
+  fetchLiveLaravelToken,
+  mirrorTokenToLocal,
+  syncRefreshedTokenToLaravel
+} from './utils/laravelToken.util.js';
 
 import { handleAuthRoutes } from './routes/auth.routes.js';
 import { handleStoresRoutes } from './routes/stores.routes.js';
@@ -126,17 +132,35 @@ server.listen(PORT, () => {
     try {
       const [stores] = await pool.query('SELECT * FROM toko_marketplace WHERE status_koneksi LIKE "%Aktif%" OR status_koneksi LIKE "%Terhubung%" OR status_koneksi LIKE "%connected%"');
       for (const st of stores) {
+        const liveTok = await fetchLiveLaravelToken(laravelPool, {
+          channel: st.saluran,
+          shopId: st.id_toko,
+          shopCipher: st.cipher_toko,
+          shopName: st.nama_toko
+        });
+        if (liveTok?.accessToken) {
+          mirrorTokenToLocal(pool, st.id, st.saluran, liveTok);
+        }
+
         if (st.saluran === 'shopee') {
           try {
-            const shopeeOrders = await shopeeService.syncOrders(st.id_toko, st.token_akses, st.nama_toko).catch(async (shopeeErr) => {
-              if (st.token_refresh) {
-                const ref = await shopeeService.refreshAccessToken(st.token_refresh, st.id_toko, false).catch(() => null);
+            let activeAccess = liveTok?.accessToken || st.token_akses;
+            const activeRefresh = liveTok?.refreshToken || st.token_refresh;
+            const shopeeOrders = await shopeeService.syncOrders(st.id_toko, activeAccess, st.nama_toko).catch(async () => {
+              if (activeRefresh) {
+                const ref = await shopeeService.refreshAccessToken(activeRefresh, st.id_toko, false).catch(() => null);
                 if (ref?.access_token) {
-                  await pool.query('UPDATE toko_marketplace SET token_akses = ?, token_refresh = ? WHERE id_toko = ?', [
-                    ref.access_token,
-                    ref.refresh_token || st.token_refresh,
-                    st.id_toko
-                  ]).catch(() => {});
+                  const newRefresh = ref.refresh_token || activeRefresh;
+                  const expiresAt = formatMysqlDateTime(new Date(Date.now() + Number(ref.expire_in || 14400) * 1000));
+                  await pool.query(
+                    "UPDATE toko_marketplace SET token_akses = ?, token_refresh = ?, kadaluarsa_pada = ?, status_koneksi = 'Aktif (Terhubung)' WHERE id_toko = ?",
+                    [ref.access_token, newRefresh, expiresAt, st.id_toko]
+                  ).catch(() => {});
+                  syncRefreshedTokenToLaravel(laravelPool, liveTok?.laravel_store_id, {
+                    accessToken: ref.access_token,
+                    refreshToken: newRefresh,
+                    expiresAt
+                  });
                   return await shopeeService.syncOrders(st.id_toko, ref.access_token, st.nama_toko).catch(() => []);
                 }
               }
@@ -193,17 +217,26 @@ server.listen(PORT, () => {
             }
           } catch (e) {}
         } else if (st.saluran === 'tiktok') {
-          const cipher = st.cipher_toko || st.id_toko;
-          let currentToken = st.token_akses;
-          let ttOrders = await tiktokService.syncOrders(currentToken, cipher, st.nama_toko).catch(async (ttErr) => {
-            if (st.token_refresh) {
-              const refreshed = await tiktokService.refreshAccessToken(st.token_refresh).catch(() => null);
+          const cipher = liveTok?.shopCipher || st.cipher_toko || st.id_toko;
+          let currentToken = liveTok?.accessToken || st.token_akses;
+          const activeRefresh = liveTok?.refreshToken || st.token_refresh;
+          let ttOrders = await tiktokService.syncOrders(currentToken, cipher, st.nama_toko).catch(async () => {
+            if (activeRefresh) {
+              const refreshed = await tiktokService.refreshAccessToken(activeRefresh).catch(() => null);
               if (refreshed?.access_token) {
-                await pool.query('UPDATE toko_marketplace SET token_akses = ?, token_refresh = ? WHERE id = ?', [
-                  refreshed.access_token,
-                  refreshed.refresh_token || st.token_refresh,
-                  st.id
-                ]).catch(() => {});
+                const newRefresh = refreshed.refresh_token || activeRefresh;
+                const rawExp = Number(refreshed.access_token_expire_in || 86400);
+                const expDate = rawExp > 1000000000 ? new Date(rawExp * 1000) : new Date(Date.now() + rawExp * 1000);
+                const expiresAt = formatMysqlDateTime(expDate);
+                await pool.query(
+                  "UPDATE toko_marketplace SET token_akses = ?, token_refresh = ?, kadaluarsa_pada = ?, status_koneksi = 'Aktif (Terhubung)' WHERE id = ?",
+                  [refreshed.access_token, newRefresh, expiresAt, st.id]
+                ).catch(() => {});
+                syncRefreshedTokenToLaravel(laravelPool, liveTok?.laravel_store_id, {
+                  accessToken: refreshed.access_token,
+                  refreshToken: newRefresh,
+                  expiresAt
+                });
                 return await tiktokService.syncOrders(refreshed.access_token, cipher, st.nama_toko).catch(() => []);
               }
             }

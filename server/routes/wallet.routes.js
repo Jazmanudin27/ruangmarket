@@ -166,7 +166,7 @@ async function resolveStoresWithLaravelIds(pool, laravelPool, companyCode = 'RSG
       const [rows] = await laravelPool.query(`
         SELECT
           s.id, s.tenant_id, s.store_name, s.marketplace_store_id,
-          s.shop_cipher, s.status,
+          s.shop_cipher, s.access_token, s.refresh_token, s.status,
           LOWER(COALESCE(c.code, 'shopee')) AS channel_code,
           c.name AS channel_name
         FROM stores s
@@ -244,8 +244,8 @@ async function resolveStoresWithLaravelIds(pool, laravelPool, companyCode = 'RSG
       channel_name: st.nama_saluran || matchedLrv?.channel_name || (ch === 'tiktok' ? 'TikTok Shop' : 'Shopee'),
       status_koneksi: statusStr,
       is_connected: !isExpired,
-      token_akses: st.token_akses || '',
-      token_refresh: st.token_refresh || ''
+      token_akses: matchedLrv?.access_token || st.token_akses || '',
+      token_refresh: matchedLrv?.refresh_token || st.token_refresh || ''
     };
   });
 

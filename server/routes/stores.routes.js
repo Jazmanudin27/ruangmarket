@@ -1,14 +1,9 @@
 import { sendJson } from '../utils/response.js';
-
-function pad2(n) {
-  return String(n).padStart(2, '0');
-}
-
-function formatMysqlDateTime(dateObj = new Date()) {
-  const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
-  if (isNaN(d.getTime())) return formatMysqlDateTime(new Date());
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-}
+import {
+  formatMysqlDateTime,
+  syncTokenFromLaravelToLocal,
+  syncAllTokensFromLaravel
+} from '../utils/laravelToken.util.js';
 
 async function refreshSingleStoreToken(pool, shopeeService, tiktokService, store) {
   if (!store?.token_refresh) {
@@ -68,7 +63,7 @@ async function refreshSingleStoreToken(pool, shopeeService, tiktokService, store
   throw new Error(`Saluran "${store.saluran}" belum mendukung tarik token otomatis`);
 }
 
-export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, shopeeService, tiktokService }) {
+export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, laravelPool, shopeeService, tiktokService }) {
   // 1. GET Toko Terhubung dari Database MySQL
   if (pathname === '/api/marketplace/stores' && req.method === 'GET') {
     try {
@@ -93,17 +88,17 @@ export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, sho
     }
   }
 
-  // 2. Tarik / Refresh Semua Token Toko
+  // 2. Tarik / Refresh Semua Token Toko (Prioritas ambil token live dari DB Laravel, fallback API Marketplace)
   if (pathname === '/api/marketplace/stores/refresh-all-tokens' && req.method === 'POST') {
     try {
-      const [stores] = await pool.query('SELECT * FROM toko_marketplace ORDER BY id ASC');
-      const succeeded = [];
+      const { total, synced: laravelSynced, unmatched } = await syncAllTokensFromLaravel(pool, laravelPool);
+      const apiSynced = [];
       const failed = [];
 
-      for (const store of stores) {
+      for (const store of unmatched) {
         try {
           const result = await refreshSingleStoreToken(pool, shopeeService, tiktokService, store);
-          succeeded.push(result);
+          apiSynced.push({ ...result, source: 'marketplace_api' });
         } catch (err) {
           failed.push({
             id: store.id,
@@ -114,14 +109,17 @@ export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, sho
         }
       }
 
+      const succeeded = [...laravelSynced, ...apiSynced];
       sendJson(res, 200, {
         status: 'success',
-        total: stores.length,
+        total,
+        from_laravel: laravelSynced.length,
+        from_api: apiSynced.length,
         success_count: succeeded.length,
         failed_count: failed.length,
         succeeded,
         failed,
-        message: `Tarik semua token selesai: ${succeeded.length} berhasil, ${failed.length} gagal`
+        message: `Tarik semua token selesai: ${laravelSynced.length} dari DB Laravel, ${apiSynced.length} dari API Marketplace, ${failed.length} gagal`
       });
       return true;
     } catch (err) {
@@ -130,7 +128,7 @@ export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, sho
     }
   }
 
-  // 3. Tarik / Refresh Token Satu Toko
+  // 3. Tarik / Refresh Token Satu Toko (Prioritas ambil token live dari DB Laravel, fallback API Marketplace)
   const refreshMatch = pathname.match(/^\/api\/marketplace\/stores\/([^/]+)\/refresh-token$/);
   if (refreshMatch && req.method === 'POST') {
     try {
@@ -144,9 +142,26 @@ export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, sho
         return true;
       }
 
+      const liveTok = await syncTokenFromLaravelToLocal(pool, laravelPool, rows[0]);
+      if (liveTok) {
+        sendJson(res, 200, {
+          status: 'success',
+          source: 'laravel_db',
+          data: {
+            id: rows[0].id,
+            shopName: rows[0].nama_toko,
+            channel: rows[0].saluran,
+            expiresAt: liveTok.expiresAt || '-'
+          },
+          message: `Token live toko "${rows[0].nama_toko}" berhasil ditarik dari DB Laravel (berlaku s/d ${liveTok.expiresAt || '-'})`
+        });
+        return true;
+      }
+
       const result = await refreshSingleStoreToken(pool, shopeeService, tiktokService, rows[0]);
       sendJson(res, 200, {
         status: 'success',
+        source: 'marketplace_api',
         data: result,
         message: `Token toko "${result.shopName}" berhasil diperbarui (berlaku s/d ${result.expiresAt})`
       });
