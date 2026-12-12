@@ -226,10 +226,14 @@ export default function MarketplaceView({ onBack, onNavigate }) {
     setLoadingChannel(channelKey);
     try {
       const res = await fetch(`/api/marketplace/auth-url?channel=${channelKey}`);
-      const data = await res.json();
-      
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch (_) {}
+
       if (!res.ok || !data.url) {
-        throw new Error(data.error || 'Gagal membuat URL otorisasi');
+        throw new Error(data.error || data.message || `Server API error (HTTP ${res.status})`);
       }
 
       // Tampilkan notifikasi & buka portal resmi marketplace di tab baru

@@ -13,6 +13,12 @@ const DB_CONFIG = {
 
 export const pool = mysql.createPool(DB_CONFIG);
 
+export const laravelPool = mysql.createPool({
+  ...DB_CONFIG,
+  database: process.env.LARAVEL_DB_NAME || "marketplace",
+  connectionLimit: 5,
+});
+
 // Cek koneksi database MySQL saat startup
 export async function initDb() {
   try {
