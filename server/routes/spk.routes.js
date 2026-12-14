@@ -52,7 +52,7 @@ export async function handleSPKRoutes(req, res, pathname, urlObj, { pool }) {
           spkList = [];
         }
 
-        spkList = spkList.map((spk) => {
+        spkList = spkList.map((spk, sIdx) => {
           const produkItems = (spk.produk_items || []).map((item) => {
             const cleanSku = String(item.sku || '').trim().toUpperCase();
             const cleanName = String(item.nama_produk || '').trim().toLowerCase();
@@ -83,8 +83,20 @@ export async function handleSPKRoutes(req, res, pathname, urlObj, { pool }) {
             };
           });
 
+          const namaClean = String(spk.nama_spk || '').trim().replace(/^SPK\s+/i, '').trim();
+          const firstItemNoSpk = String(produkItems[0]?.no_spk || '').trim();
+          const resolvedIdSpk =
+            String(spk.id_spk || '').trim() ||
+            String(spk.no_spk || '').trim() ||
+            firstItemNoSpk ||
+            (/^(SPK|OS|PRD|PO)[-_]/i.test(namaClean) ? namaClean : '') ||
+            (spkList.length === 1 ? String(r.no_faktur || '').trim() : '') ||
+            `${r.kode_produksi || 'SPK'}-${sIdx + 1}`;
+
           return {
             ...spk,
+            id_spk: resolvedIdSpk,
+            no_spk: String(spk.no_spk || '').trim() || resolvedIdSpk,
             produk_items: produkItems
           };
         });

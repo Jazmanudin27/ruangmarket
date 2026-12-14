@@ -1202,6 +1202,25 @@ export default function SPKView() {
     loadTahapanOptions();
     loadProdukList();
     setEditingId(batch.id);
+    const clonedSpkList = batch.spk_list
+      ? JSON.parse(JSON.stringify(batch.spk_list))
+      : [];
+    const normalizedSpkList = clonedSpkList.map((s, sIdx) => {
+      const namaClean = String(s.nama_spk || "").trim().replace(/^SPK\s+/i, "").trim();
+      const firstItemNoSpk = String(s.produk_items?.[0]?.no_spk || "").trim();
+      const resolvedIdSpk =
+        String(s.id_spk || "").trim() ||
+        String(s.no_spk || "").trim() ||
+        firstItemNoSpk ||
+        (/^(SPK|OS|PRD|PO)[-_]/i.test(namaClean) ? namaClean : "") ||
+        (clonedSpkList.length === 1 ? String(batch.no_faktur || "").trim() : "") ||
+        `${batch.kode_produksi || "SPK"}-${sIdx + 1}`;
+      return {
+        ...s,
+        id_spk: resolvedIdSpk,
+        no_spk: String(s.no_spk || "").trim() || resolvedIdSpk,
+      };
+    });
     setFormData({
       kode_produksi: batch.kode_produksi,
       nama_pelanggan: batch.nama_pelanggan,
@@ -1209,9 +1228,7 @@ export default function SPKView() {
       deadline: batch.deadline || "",
       status: batch.status || "Dalam Proses",
       catatan: batch.catatan || "",
-      spk_list: batch.spk_list
-        ? JSON.parse(JSON.stringify(batch.spk_list))
-        : [],
+      spk_list: normalizedSpkList,
     });
     setActiveTabSpkIdx(initialSpkIdx || 0);
     setIsModalOpen(true);
@@ -1287,8 +1304,9 @@ export default function SPKView() {
     setFormData((prev) => {
       const list = [...prev.spk_list];
       list[spkIdx] = { ...list[spkIdx], [field]: val };
-      // if no_spk changes, synchronize inside all its child products
+      // if no_spk changes, synchronize inside spk & all its child products
       if (field === "id_spk") {
+        list[spkIdx].no_spk = val;
         list[spkIdx].produk_items = list[spkIdx].produk_items.map((p) => ({
           ...p,
           no_spk: val,
