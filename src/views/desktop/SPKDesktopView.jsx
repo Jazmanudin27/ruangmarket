@@ -5948,23 +5948,23 @@ export default function SPKView() {
             {/* Full-Screen Header */}
             <div
               style={{
-                padding: "14px 24px",
+                padding: "9px 14px",
                 background: "linear-gradient(135deg, #064e3b 0%, #059669 55%, #0d9488 100%)",
                 color: "#ffffff",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: "16px",
-                boxShadow: "0 4px 14px rgba(6, 78, 59, 0.22)",
+                gap: "10px",
+                boxShadow: "0 2px 8px rgba(6, 78, 59, 0.18)",
                 flexShrink: 0,
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
                 <div
                   style={{
-                    width: "40px",
-                    height: "40px",
-                    borderRadius: "10px",
+                    width: "28px",
+                    height: "28px",
+                    borderRadius: "6px",
                     backgroundColor: "rgba(255, 255, 255, 0.16)",
                     border: "1px solid rgba(255, 255, 255, 0.25)",
                     display: "flex",
@@ -5973,20 +5973,20 @@ export default function SPKView() {
                     flexShrink: 0,
                   }}
                 >
-                  <Scissors size={20} />
+                  <Scissors size={14} />
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: "16px", fontWeight: "800", letterSpacing: "-0.01em" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "13px", fontWeight: "800" }}>
                       Edit Estimasi Pemakaian Kain & Jasa Printing
                     </span>
                     <span
                       style={{
-                        padding: "2px 9px",
+                        padding: "1px 7px",
                         borderRadius: "999px",
                         backgroundColor: "rgba(255, 255, 255, 0.18)",
                         border: "1px solid rgba(255, 255, 255, 0.28)",
-                        fontSize: "11px",
+                        fontSize: "10px",
                         fontWeight: "700",
                       }}
                     >
@@ -5995,10 +5995,10 @@ export default function SPKView() {
                     {detailBatch?.no_produksi && (
                       <span
                         style={{
-                          padding: "2px 9px",
+                          padding: "1px 7px",
                           borderRadius: "999px",
                           backgroundColor: "rgba(15, 23, 42, 0.25)",
-                          fontSize: "11px",
+                          fontSize: "10px",
                           fontWeight: "700",
                         }}
                       >
@@ -6006,8 +6006,8 @@ export default function SPKView() {
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: "12px", color: "rgba(255, 255, 255, 0.85)", marginTop: "2px" }}>
-                    Total Qty SPK: <b>{q} PCS</b> ({spkProdukItems.length} varian produk) • Biaya kain & printing otomatis dibagi rata ke HPP semua produk dalam SPK ini.
+                  <div style={{ fontSize: "10.5px", color: "rgba(255, 255, 255, 0.85)", marginTop: "1px" }}>
+                    Total Qty SPK: <b>{q} PCS</b> ({spkProdukItems.length} varian) • Biaya kain & printing otomatis dibagi rata ke HPP semua produk SPK ini.
                   </div>
                 </div>
               </div>
@@ -6018,19 +6018,19 @@ export default function SPKView() {
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: "6px",
-                  padding: "7px 14px",
-                  borderRadius: "8px",
+                  gap: "4px",
+                  padding: "4px 10px",
+                  borderRadius: "5px",
                   backgroundColor: "rgba(255, 255, 255, 0.15)",
                   border: "1px solid rgba(255, 255, 255, 0.3)",
                   color: "#ffffff",
-                  fontSize: "12px",
+                  fontSize: "11px",
                   fontWeight: "700",
                   cursor: "pointer",
                   flexShrink: 0,
                 }}
               >
-                <X size={16} />
+                <X size={13} />
                 <span>Tutup</span>
               </button>
             </div>
@@ -6040,17 +6040,16 @@ export default function SPKView() {
               style={{
                 flex: 1,
                 overflowY: "auto",
-                padding: "20px 24px 28px",
+                padding: "10px 14px",
                 backgroundColor: "var(--rm-bg-body, #f1f5f9)",
               }}
             >
               <div
                 style={{
-                  maxWidth: "1360px",
-                  margin: "0 auto",
+                  width: "100%",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "18px",
+                  gap: "10px",
                 }}
               >
                 {/* Top 4 Live KPI Summary Cards */}
@@ -6058,28 +6057,27 @@ export default function SPKView() {
                   style={{
                     display: "grid",
                     gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-                    gap: "14px",
+                    gap: "10px",
                   }}
                 >
                   {/* KPI 1: Biaya Kain */}
                   <div
                     style={{
                       backgroundColor: "#ffffff",
-                      borderRadius: "12px",
+                      borderRadius: "8px",
                       border: "1px solid #d1fae5",
-                      padding: "14px 16px",
-                      boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
-                      borderTop: "3px solid #10b981",
+                      padding: "8px 11px",
+                      borderTop: "2.5px solid #10b981",
                     }}
                   >
-                    <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    <div style={{ fontSize: "9.5px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
                       Total Biaya Kain
                     </div>
-                    <div style={{ fontSize: "20px", fontWeight: "800", color: "#047857", marginTop: "6px" }}>
+                    <div style={{ fontSize: "15px", fontWeight: "800", color: "#047857", marginTop: "2px" }}>
                       Rp {totalBiayaKain.toLocaleString("id-ID")}
                     </div>
-                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "4px" }}>
-                      {mtr} Meter × @Rp {hrgMtr.toLocaleString("id-ID")}/m
+                    <div style={{ fontSize: "10px", color: "#64748b", marginTop: "1px" }}>
+                      {mtr} m × @Rp {hrgMtr.toLocaleString("id-ID")}/m
                     </div>
                   </div>
 
@@ -6087,21 +6085,20 @@ export default function SPKView() {
                   <div
                     style={{
                       backgroundColor: "#ffffff",
-                      borderRadius: "12px",
+                      borderRadius: "8px",
                       border: "1px solid #ede9fe",
-                      padding: "14px 16px",
-                      boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
-                      borderTop: "3px solid #8b5cf6",
+                      padding: "8px 11px",
+                      borderTop: "2.5px solid #8b5cf6",
                     }}
                   >
-                    <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    <div style={{ fontSize: "9.5px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
                       Total Jasa Printing
                     </div>
-                    <div style={{ fontSize: "20px", fontWeight: "800", color: totalBiayaPrint > 0 ? "#6d28d9" : "#94a3b8", marginTop: "6px" }}>
+                    <div style={{ fontSize: "15px", fontWeight: "800", color: totalBiayaPrint > 0 ? "#6d28d9" : "#94a3b8", marginTop: "2px" }}>
                       {totalBiayaPrint > 0 ? `Rp ${totalBiayaPrint.toLocaleString("id-ID")}` : "Rp 0"}
                     </div>
-                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "4px" }}>
-                      {totalBiayaPrint > 0 ? `Total 1 SPK (${mtr} Meter)` : "Opsional — tanpa jasa printing"}
+                    <div style={{ fontSize: "10px", color: "#64748b", marginTop: "1px" }}>
+                      {totalBiayaPrint > 0 ? `Total 1 SPK (${mtr} m)` : "Opsional — tanpa printing"}
                     </div>
                   </div>
 
@@ -6109,21 +6106,20 @@ export default function SPKView() {
                   <div
                     style={{
                       backgroundColor: "#ffffff",
-                      borderRadius: "12px",
+                      borderRadius: "8px",
                       border: "1px solid #bae6fd",
-                      padding: "14px 16px",
-                      boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
-                      borderTop: "3px solid #0284c7",
+                      padding: "8px 11px",
+                      borderTop: "2.5px solid #0284c7",
                     }}
                   >
-                    <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    <div style={{ fontSize: "9.5px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
                       Total Kain + Printing
                     </div>
-                    <div style={{ fontSize: "20px", fontWeight: "800", color: "#0369a1", marginTop: "6px" }}>
+                    <div style={{ fontSize: "15px", fontWeight: "800", color: "#0369a1", marginTop: "2px" }}>
                       Rp {totalBiaya.toLocaleString("id-ID")}
                     </div>
-                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "4px" }}>
-                      Akumulasi biaya bahan baku 1 SPK
+                    <div style={{ fontSize: "10px", color: "#64748b", marginTop: "1px" }}>
+                      Akumulasi biaya bahan 1 SPK
                     </div>
                   </div>
 
@@ -6131,22 +6127,21 @@ export default function SPKView() {
                   <div
                     style={{
                       background: "linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)",
-                      borderRadius: "12px",
+                      borderRadius: "8px",
                       border: "1px solid #6ee7b7",
-                      padding: "14px 16px",
-                      boxShadow: "0 2px 6px rgba(16, 185, 129, 0.12)",
-                      borderTop: "3px solid #059669",
+                      padding: "8px 11px",
+                      borderTop: "2.5px solid #059669",
                     }}
                   >
-                    <div style={{ fontSize: "11px", fontWeight: "800", color: "#065f46", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    <div style={{ fontSize: "9.5px", fontWeight: "800", color: "#065f46", textTransform: "uppercase", letterSpacing: "0.03em" }}>
                       Porsi Bahan / PCS
                     </div>
-                    <div style={{ fontSize: "22px", fontWeight: "900", color: "#047857", marginTop: "4px" }}>
+                    <div style={{ fontSize: "16px", fontWeight: "900", color: "#047857", marginTop: "1px" }}>
                       Rp {biayaPerPcs.toLocaleString("id-ID")}
-                      <span style={{ fontSize: "12px", fontWeight: "700", color: "#059669" }}>/pcs</span>
+                      <span style={{ fontSize: "10.5px", fontWeight: "700", color: "#059669" }}>/pcs</span>
                     </div>
-                    <div style={{ fontSize: "11.5px", color: "#047857", marginTop: "4px", fontWeight: "600" }}>
-                      Dibagi {q} PCS • Estimasi ~{cmPerPcs} cm/pcs
+                    <div style={{ fontSize: "10px", color: "#047857", marginTop: "1px", fontWeight: "600" }}>
+                      Dibagi {q} PCS • ~{cmPerPcs} cm/pcs
                     </div>
                   </div>
                 </div>
@@ -6156,60 +6151,59 @@ export default function SPKView() {
                   style={{
                     display: "grid",
                     gridTemplateColumns: "minmax(0, 1.05fr) minmax(0, 0.95fr)",
-                    gap: "18px",
+                    gap: "10px",
                     alignItems: "start",
                   }}
                 >
                   {/* LEFT COLUMN: Input Form Cards */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                     {/* Card 1: Pilih Kain */}
                     <div
                       style={{
                         backgroundColor: "#ffffff",
-                        borderRadius: "12px",
+                        borderRadius: "8px",
                         border: "1px solid var(--rm-card-border, #e2e8f0)",
-                        padding: "18px 20px",
-                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                        padding: "10px 12px",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                           <span
                             style={{
-                              width: "26px",
-                              height: "26px",
-                              borderRadius: "7px",
+                              width: "20px",
+                              height: "20px",
+                              borderRadius: "5px",
                               backgroundColor: "#ecfdf5",
                               color: "#059669",
                               display: "inline-flex",
                               alignItems: "center",
                               justifyContent: "center",
                               fontWeight: "800",
-                              fontSize: "12px",
+                              fontSize: "10.5px",
                             }}
                           >
                             1
                           </span>
                           <div>
-                            <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                            <div style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a" }}>
                               Jenis Kain & Sumber Bahan
                             </div>
-                            <div style={{ fontSize: "11px", color: "#64748b" }}>
-                              Pilih dari Master Kain atau ketik nama kain secara manual
+                            <div style={{ fontSize: "10px", color: "#64748b" }}>
+                              Pilih dari Master Kain atau ketik manual
                             </div>
                           </div>
                         </div>
                         {editKainModal.kain_nama && (
                           <span
                             style={{
-                              padding: "3px 10px",
+                              padding: "2px 8px",
                               borderRadius: "999px",
                               backgroundColor: "#f0fdf4",
                               border: "1px solid #bbf7d0",
                               color: "#15803d",
-                              fontSize: "11px",
+                              fontSize: "10px",
                               fontWeight: "700",
-                              maxWidth: "220px",
+                              maxWidth: "200px",
                               overflow: "hidden",
                               textOverflow: "ellipsis",
                               whiteSpace: "nowrap",
@@ -6220,15 +6214,15 @@ export default function SPKView() {
                         )}
                       </div>
 
-                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                         <div>
                           <label
                             style={{
                               display: "block",
-                              fontSize: "11.5px",
+                              fontSize: "10.5px",
                               fontWeight: "700",
                               color: "#334155",
-                              marginBottom: "6px",
+                              marginBottom: "3px",
                             }}
                           >
                             Pilih Kain (Dari Master Kain)
@@ -6265,10 +6259,10 @@ export default function SPKView() {
                             }}
                             style={{
                               width: "100%",
-                              padding: "10px 12px",
-                              borderRadius: "8px",
+                              padding: "6px 9px",
+                              borderRadius: "5px",
                               border: "1px solid #cbd5e1",
-                              fontSize: "13px",
+                              fontSize: "11.5px",
                               boxSizing: "border-box",
                               backgroundColor: "#ffffff",
                               color: "#0f172a",
@@ -6304,17 +6298,6 @@ export default function SPKView() {
                         </div>
 
                         <div>
-                          <label
-                            style={{
-                              display: "block",
-                              fontSize: "11px",
-                              fontWeight: "600",
-                              color: "#64748b",
-                              marginBottom: "5px",
-                            }}
-                          >
-                            Atau Ketik Nama / Kode Kain Manual
-                          </label>
                           <input
                             type="text"
                             value={editKainModal.kain_nama || ""}
@@ -6324,15 +6307,15 @@ export default function SPKView() {
                                 kain_nama: e.target.value,
                               })
                             }
-                            placeholder="Contoh: Katun Toyobo Navy / Bunga Matahari Biru..."
+                            placeholder="Atau ketik nama / kode kain manual..."
                             style={{
                               width: "100%",
-                              padding: "9px 12px",
-                              borderRadius: "8px",
+                              padding: "5px 8px",
+                              borderRadius: "5px",
                               border: "1px dashed #cbd5e1",
-                              fontSize: "12.5px",
+                              fontSize: "11px",
                               boxSizing: "border-box",
-                              color: "#334155",
+                              color: "#475569",
                               backgroundColor: "#f8fafc",
                             }}
                           />
@@ -6344,35 +6327,34 @@ export default function SPKView() {
                     <div
                       style={{
                         backgroundColor: "#ffffff",
-                        borderRadius: "12px",
+                        borderRadius: "8px",
                         border: "1px solid var(--rm-card-border, #e2e8f0)",
-                        padding: "18px 20px",
-                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                        padding: "10px 12px",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
                         <span
                           style={{
-                            width: "26px",
-                            height: "26px",
-                            borderRadius: "7px",
+                            width: "20px",
+                            height: "20px",
+                            borderRadius: "5px",
                             backgroundColor: "#e0f2fe",
                             color: "#0284c7",
                             display: "inline-flex",
                             alignItems: "center",
                             justifyContent: "center",
                             fontWeight: "800",
-                            fontSize: "12px",
+                            fontSize: "10.5px",
                           }}
                         >
                           2
                         </span>
                         <div>
-                          <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                          <div style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a" }}>
                             Pemakaian Kain & Harga Bahan
                           </div>
-                          <div style={{ fontSize: "11px", color: "#64748b" }}>
-                            Mendukung angka desimal (contoh: 23,1 atau 45,75 meter)
+                          <div style={{ fontSize: "10px", color: "#64748b" }}>
+                            Mendukung desimal (contoh: 23,1 atau 45,75 m)
                           </div>
                         </div>
                       </div>
@@ -6381,17 +6363,17 @@ export default function SPKView() {
                         style={{
                           display: "grid",
                           gridTemplateColumns: "1fr 1fr",
-                          gap: "14px",
+                          gap: "10px",
                         }}
                       >
                         <div>
                           <label
                             style={{
                               display: "block",
-                              fontSize: "11.5px",
+                              fontSize: "10.5px",
                               fontWeight: "700",
                               color: "#334155",
-                              marginBottom: "6px",
+                              marginBottom: "3px",
                             }}
                           >
                             Total Kain 1 SPK
@@ -6411,11 +6393,11 @@ export default function SPKView() {
                               placeholder="Contoh: 23.1"
                               style={{
                                 width: "100%",
-                                padding: "11px 62px 11px 14px",
-                                borderRadius: "8px",
-                                border: "1.5px solid #a7f3d0",
+                                padding: "6px 46px 6px 9px",
+                                borderRadius: "5px",
+                                border: "1px solid #a7f3d0",
                                 backgroundColor: "#f0fdf4",
-                                fontSize: "15px",
+                                fontSize: "12.5px",
                                 boxSizing: "border-box",
                                 fontWeight: "800",
                                 color: "#047857",
@@ -6424,8 +6406,8 @@ export default function SPKView() {
                             <span
                               style={{
                                 position: "absolute",
-                                right: "12px",
-                                fontSize: "11.5px",
+                                right: "9px",
+                                fontSize: "10px",
                                 fontWeight: "800",
                                 color: "#059669",
                                 pointerEvents: "none",
@@ -6440,10 +6422,10 @@ export default function SPKView() {
                           <label
                             style={{
                               display: "block",
-                              fontSize: "11.5px",
+                              fontSize: "10.5px",
                               fontWeight: "700",
                               color: "#334155",
-                              marginBottom: "6px",
+                              marginBottom: "3px",
                             }}
                           >
                             Harga Kain per Meter
@@ -6452,8 +6434,8 @@ export default function SPKView() {
                             <span
                               style={{
                                 position: "absolute",
-                                left: "12px",
-                                fontSize: "12px",
+                                left: "9px",
+                                fontSize: "10.5px",
                                 fontWeight: "800",
                                 color: "#0284c7",
                                 pointerEvents: "none",
@@ -6474,11 +6456,11 @@ export default function SPKView() {
                               placeholder="15.000"
                               style={{
                                 width: "100%",
-                                padding: "11px 36px 11px 36px",
-                                borderRadius: "8px",
-                                border: "1.5px solid #bae6fd",
+                                padding: "6px 28px 6px 28px",
+                                borderRadius: "5px",
+                                border: "1px solid #bae6fd",
                                 backgroundColor: "#f0f9ff",
-                                fontSize: "15px",
+                                fontSize: "12.5px",
                                 boxSizing: "border-box",
                                 fontWeight: "800",
                                 color: "#0284c7",
@@ -6487,8 +6469,8 @@ export default function SPKView() {
                             <span
                               style={{
                                 position: "absolute",
-                                right: "12px",
-                                fontSize: "11px",
+                                right: "8px",
+                                fontSize: "10px",
                                 fontWeight: "700",
                                 color: "#0284c7",
                                 pointerEvents: "none",
@@ -6505,36 +6487,35 @@ export default function SPKView() {
                     <div
                       style={{
                         backgroundColor: "#ffffff",
-                        borderRadius: "12px",
+                        borderRadius: "8px",
                         border: "1px solid #ddd6fe",
-                        padding: "18px 20px",
-                        boxShadow: "0 1px 3px rgba(109, 40, 217, 0.06)",
+                        padding: "10px 12px",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                           <span
                             style={{
-                              width: "26px",
-                              height: "26px",
-                              borderRadius: "7px",
+                              width: "20px",
+                              height: "20px",
+                              borderRadius: "5px",
                               backgroundColor: "#f5f3ff",
                               color: "#7c3aed",
                               display: "inline-flex",
                               alignItems: "center",
                               justifyContent: "center",
                               fontWeight: "800",
-                              fontSize: "12px",
+                              fontSize: "10.5px",
                             }}
                           >
                             3
                           </span>
                           <div>
-                            <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                            <div style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a" }}>
                               Total Biaya Jasa Printing 1 SPK
                             </div>
-                            <div style={{ fontSize: "11px", color: "#64748b" }}>
-                              Opsional — isi total biaya printing keseluruhan untuk {mtr} meter kain ini (kosongkan jika tanpa printing)
+                            <div style={{ fontSize: "10px", color: "#64748b" }}>
+                              Opsional — total biaya printing untuk {mtr} meter kain ini (kosongkan jika tidak ada)
                             </div>
                           </div>
                         </div>
@@ -6549,12 +6530,12 @@ export default function SPKView() {
                               })
                             }
                             style={{
-                              padding: "4px 9px",
-                              borderRadius: "6px",
+                              padding: "2px 7px",
+                              borderRadius: "4px",
                               border: "1px solid #ddd6fe",
                               backgroundColor: "#f5f3ff",
                               color: "#6d28d9",
-                              fontSize: "11px",
+                              fontSize: "10px",
                               fontWeight: "700",
                               cursor: "pointer",
                             }}
@@ -6568,8 +6549,8 @@ export default function SPKView() {
                         <span
                           style={{
                             position: "absolute",
-                            left: "14px",
-                            fontSize: "13px",
+                            left: "9px",
+                            fontSize: "11px",
                             fontWeight: "800",
                             color: "#7c3aed",
                             pointerEvents: "none",
@@ -6594,11 +6575,11 @@ export default function SPKView() {
                           placeholder="Kosongkan jika tanpa jasa printing"
                           style={{
                             width: "100%",
-                            padding: "12px 14px 12px 40px",
-                            borderRadius: "8px",
-                            border: "1.5px solid #c4b5fd",
+                            padding: "6px 10px 6px 28px",
+                            borderRadius: "5px",
+                            border: "1px solid #c4b5fd",
                             backgroundColor: "#faf5ff",
-                            fontSize: "16px",
+                            fontSize: "12.5px",
                             boxSizing: "border-box",
                             fontWeight: "800",
                             color: "#6d28d9",
@@ -6607,42 +6588,41 @@ export default function SPKView() {
                       </div>
 
                       {totalBiayaPrint > 0 && mtr > 0 && (
-                        <div style={{ marginTop: "8px", fontSize: "11.5px", color: "#6d28d9", fontWeight: "600" }}>
-                          Rata-rata jasa printing: ~Rp {Math.round(totalBiayaPrint / mtr).toLocaleString("id-ID")}/meter • Rp {Math.round(totalBiayaPrint / q).toLocaleString("id-ID")}/pcs
+                        <div style={{ marginTop: "5px", fontSize: "10.5px", color: "#6d28d9", fontWeight: "600" }}>
+                          Rata-rata printing: ~Rp {Math.round(totalBiayaPrint / mtr).toLocaleString("id-ID")}/m • Rp {Math.round(totalBiayaPrint / q).toLocaleString("id-ID")}/pcs
                         </div>
                       )}
                     </div>
                   </div>
 
                   {/* RIGHT COLUMN: Visual Breakdown & Affected Products */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                     {/* Card: Rincian & Proporsi Biaya */}
                     <div
                       style={{
                         backgroundColor: "#ffffff",
-                        borderRadius: "12px",
+                        borderRadius: "8px",
                         border: "1px solid var(--rm-card-border, #e2e8f0)",
-                        padding: "18px 20px",
-                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                        padding: "10px 12px",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                          <Calculator size={16} color="#059669" />
-                          <span style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <Calculator size={13} color="#059669" />
+                          <span style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a" }}>
                             Rincian Kalkulasi Bahan Per SPK
                           </span>
                         </div>
-                        <span style={{ fontSize: "11px", fontWeight: "700", color: "#059669", backgroundColor: "#ecfdf5", padding: "3px 8px", borderRadius: "999px" }}>
+                        <span style={{ fontSize: "9.5px", fontWeight: "700", color: "#059669", backgroundColor: "#ecfdf5", padding: "2px 7px", borderRadius: "999px" }}>
                           Real-time
                         </span>
                       </div>
 
                       {/* Stacked Proportion Bar */}
-                      <div style={{ marginBottom: "14px" }}>
+                      <div style={{ marginBottom: "8px" }}>
                         <div
                           style={{
-                            height: "10px",
+                            height: "7px",
                             borderRadius: "999px",
                             backgroundColor: "#e2e8f0",
                             overflow: "hidden",
@@ -6666,27 +6646,27 @@ export default function SPKView() {
                             />
                           )}
                         </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginTop: "6px", color: "#475569", fontWeight: "600" }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                            <span style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#10b981", display: "inline-block" }} />
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", marginTop: "4px", color: "#475569", fontWeight: "600" }}>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                            <span style={{ width: "6px", height: "6px", borderRadius: "50%", backgroundColor: "#10b981", display: "inline-block" }} />
                             Kain ({kainPct}%)
                           </span>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                            <span style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#8b5cf6", display: "inline-block" }} />
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                            <span style={{ width: "6px", height: "6px", borderRadius: "50%", backgroundColor: "#8b5cf6", display: "inline-block" }} />
                             Printing ({printPct}%)
                           </span>
                         </div>
                       </div>
 
                       {/* Breakdown Lines */}
-                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "12.5px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "8px", borderBottom: "1px dashed #e2e8f0" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "5px", fontSize: "11px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "5px", borderBottom: "1px dashed #e2e8f0" }}>
                           <span style={{ color: "#475569" }}>
                             Biaya Kain ({mtr} m × @Rp {hrgMtr.toLocaleString("id-ID")}/m)
                           </span>
                           <b style={{ color: "#047857" }}>Rp {totalBiayaKain.toLocaleString("id-ID")}</b>
                         </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "8px", borderBottom: "1px dashed #e2e8f0" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "5px", borderBottom: "1px dashed #e2e8f0" }}>
                           <span style={{ color: "#475569" }}>
                             Total Jasa Printing ({mtr} m)
                           </span>
@@ -6694,31 +6674,31 @@ export default function SPKView() {
                             Rp {totalBiayaPrint.toLocaleString("id-ID")}
                           </b>
                         </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "8px", borderBottom: "1px solid #e2e8f0" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "5px", borderBottom: "1px solid #e2e8f0" }}>
                           <span style={{ fontWeight: "800", color: "#0f172a" }}>Total Biaya Bahan 1 SPK</span>
-                          <b style={{ fontSize: "14px", color: "#0369a1" }}>Rp {totalBiaya.toLocaleString("id-ID")}</b>
+                          <b style={{ fontSize: "12px", color: "#0369a1" }}>Rp {totalBiaya.toLocaleString("id-ID")}</b>
                         </div>
                         <div
                           style={{
                             display: "flex",
                             justifyContent: "space-between",
                             alignItems: "center",
-                            padding: "10px 12px",
-                            borderRadius: "8px",
+                            padding: "7px 10px",
+                            borderRadius: "6px",
                             backgroundColor: "#f0fdf4",
                             border: "1px solid #bbf7d0",
                             marginTop: "2px",
                           }}
                         >
                           <div>
-                            <div style={{ fontSize: "12px", fontWeight: "800", color: "#166534" }}>
+                            <div style={{ fontSize: "11px", fontWeight: "800", color: "#166534" }}>
                               Porsi Bahan per PCS ({q} PCS)
                             </div>
-                            <div style={{ fontSize: "11px", color: "#15803d" }}>
+                            <div style={{ fontSize: "10px", color: "#15803d" }}>
                               Estimasi pemakaian kain ~{cmPerPcs} cm/pcs
                             </div>
                           </div>
-                          <div style={{ fontSize: "17px", fontWeight: "900", color: "#047857" }}>
+                          <div style={{ fontSize: "14px", fontWeight: "900", color: "#047857" }}>
                             Rp {biayaPerPcs.toLocaleString("id-ID")}/pcs
                           </div>
                         </div>
@@ -6729,33 +6709,32 @@ export default function SPKView() {
                     <div
                       style={{
                         backgroundColor: "#ffffff",
-                        borderRadius: "12px",
+                        borderRadius: "8px",
                         border: "1px solid var(--rm-card-border, #e2e8f0)",
-                        padding: "16px 20px",
-                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                        padding: "10px 12px",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                          <Package size={15} color="#0284c7" />
-                          <span style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <Package size={13} color="#0284c7" />
+                          <span style={{ fontSize: "11.5px", fontWeight: "800", color: "#0f172a" }}>
                             Distribusi ke Produk dalam SPK ({spkProdukItems.length} Macam)
                           </span>
                         </div>
-                        <span style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>
+                        <span style={{ fontSize: "10px", fontWeight: "700", color: "#475569" }}>
                           Total {q} PCS
                         </span>
                       </div>
 
                       {spkProdukItems.length > 0 ? (
-                        <div style={{ maxHeight: "260px", overflowY: "auto", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11.5px" }}>
+                        <div style={{ maxHeight: "230px", overflowY: "auto", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10.5px" }}>
                             <thead>
                               <tr style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0", textAlign: "left" }}>
-                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569" }}>Produk & SKU</th>
-                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Qty</th>
-                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Bahan / PCS</th>
-                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Subtotal Bahan</th>
+                                <th style={{ padding: "5px 8px", fontWeight: "700", color: "#475569" }}>Produk & SKU</th>
+                                <th style={{ padding: "5px 8px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Qty</th>
+                                <th style={{ padding: "5px 8px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Bahan/PCS</th>
+                                <th style={{ padding: "5px 8px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Subtotal</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -6767,17 +6746,17 @@ export default function SPKView() {
                                     key={it.sku || idx}
                                     style={{ borderBottom: idx === spkProdukItems.length - 1 ? "none" : "1px solid #f1f5f9" }}
                                   >
-                                    <td style={{ padding: "8px 10px" }}>
+                                    <td style={{ padding: "5px 8px" }}>
                                       <div style={{ fontWeight: "700", color: "#0f172a" }}>{it.nama_produk || "-"}</div>
-                                      <div style={{ fontSize: "10.5px", color: "#64748b", fontFamily: "monospace" }}>{it.sku || "-"}</div>
+                                      <div style={{ fontSize: "9.5px", color: "#64748b", fontFamily: "monospace" }}>{it.sku || "-"}</div>
                                     </td>
-                                    <td style={{ padding: "8px 10px", textAlign: "center", fontWeight: "700", color: "#334155" }}>
+                                    <td style={{ padding: "5px 8px", textAlign: "center", fontWeight: "700", color: "#334155", whiteSpace: "nowrap" }}>
                                       {itQty} PCS
                                     </td>
-                                    <td style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#047857" }}>
+                                    <td style={{ padding: "5px 8px", textAlign: "right", fontWeight: "700", color: "#047857", whiteSpace: "nowrap" }}>
                                       Rp {biayaPerPcs.toLocaleString("id-ID")}
                                     </td>
-                                    <td style={{ padding: "8px 10px", textAlign: "right", fontWeight: "800", color: "#0369a1" }}>
+                                    <td style={{ padding: "5px 8px", textAlign: "right", fontWeight: "800", color: "#0369a1", whiteSpace: "nowrap" }}>
                                       Rp {subBahan.toLocaleString("id-ID")}
                                     </td>
                                   </tr>
@@ -6787,7 +6766,7 @@ export default function SPKView() {
                           </table>
                         </div>
                       ) : (
-                        <div style={{ fontSize: "12px", color: "#64748b", padding: "12px", backgroundColor: "#f8fafc", borderRadius: "8px", textAlign: "center" }}>
+                        <div style={{ fontSize: "11px", color: "#64748b", padding: "8px", backgroundColor: "#f8fafc", borderRadius: "6px", textAlign: "center" }}>
                           Biaya kain & printing akan diterapkan ke seluruh produk pada SPK ini saat disimpan.
                         </div>
                       )}
@@ -6800,18 +6779,17 @@ export default function SPKView() {
             {/* Sticky Bottom Footer */}
             <div
               style={{
-                padding: "14px 24px",
+                padding: "9px 14px",
                 borderTop: "1px solid #e2e8f0",
                 backgroundColor: "#ffffff",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: "12px",
+                gap: "10px",
                 flexShrink: 0,
-                boxShadow: "0 -4px 12px rgba(15, 23, 42, 0.04)",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: "12.5px", color: "#475569" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "11.5px", color: "#475569" }}>
                 <span>
                   Total Bahan: <b style={{ color: "#0369a1" }}>Rp {totalBiaya.toLocaleString("id-ID")}</b>
                 </span>
@@ -6821,17 +6799,17 @@ export default function SPKView() {
                 </span>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <button
                   type="button"
                   onClick={() => setEditKainModal(null)}
                   style={{
-                    padding: "9px 18px",
-                    borderRadius: "8px",
+                    padding: "6px 12px",
+                    borderRadius: "5px",
                     border: "1px solid #cbd5e1",
                     backgroundColor: "#ffffff",
                     color: "#475569",
-                    fontSize: "13px",
+                    fontSize: "11.5px",
                     fontWeight: "700",
                     cursor: "pointer",
                   }}
@@ -6843,21 +6821,20 @@ export default function SPKView() {
                   type="button"
                   onClick={handleSaveEditKain}
                   style={{
-                    padding: "9px 22px",
-                    borderRadius: "8px",
+                    padding: "6px 14px",
+                    borderRadius: "5px",
                     border: "none",
                     background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
                     color: "#ffffff",
-                    fontSize: "13px",
+                    fontSize: "11.5px",
                     fontWeight: "800",
                     cursor: "pointer",
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: "7px",
-                    boxShadow: "0 4px 10px rgba(5, 150, 105, 0.3)",
+                    gap: "5px",
                   }}
                 >
-                  <Check size={16} />
+                  <Check size={14} />
                   <span>Simpan Estimasi Kain</span>
                 </button>
               </div>
