@@ -5128,7 +5128,7 @@ export default function SPKView() {
                                   <input
                                     type="number"
                                     min="0"
-                                    step="0.5"
+                                    step="any"
                                     value={spkKain.totalMeter}
                                     onChange={(e) =>
                                       handleUpdateSpkKainInForm(sIdx, {
@@ -6154,7 +6154,7 @@ export default function SPKView() {
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="any"
                     value={editKainModal.kain_meter}
                     onChange={(e) =>
                       setEditKainModal({

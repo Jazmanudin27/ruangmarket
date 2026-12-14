@@ -675,7 +675,7 @@ export default function ModalDetailHPP({
                       <input
                         type="number"
                         min="0"
-                        step="0.5"
+                        step="any"
                         value={spkKainState.total_meter}
                         placeholder="0"
                         onChange={(e) =>
