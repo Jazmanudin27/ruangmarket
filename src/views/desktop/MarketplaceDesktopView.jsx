@@ -43,6 +43,9 @@ export default function MarketplaceView({ onBack, onNavigate }) {
   const [syncLoading, setSyncLoading] = useState(null); // { type: 'produk' | 'pesanan', title: '', shopName: '', elapsed: 0 }
   const [refreshingTokenId, setRefreshingTokenId] = useState(null);
   const [isRefreshingAllTokens, setIsRefreshingAllTokens] = useState(false);
+  const [disconnectModal, setDisconnectModal] = useState(null); // store object
+  const [deleteProductsOnDisconnect, setDeleteProductsOnDisconnect] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
 
   useEffect(() => {
     const handleCompanyChange = () => {
@@ -275,37 +278,25 @@ export default function MarketplaceView({ onBack, onNavigate }) {
     }
   };
 
-  const handleDisconnect = async (id, name) => {
-    const confirmed = await showConfirm(
-      "Putuskan Koneksi Toko",
-      `Yakin ingin memutuskan koneksi toko "${name}"? Sinkronisasi stok otomatis akan dihentikan dan data toko dihapus dari database.`,
-      "Ya, Putuskan",
-      "Batal",
-    );
-    if (confirmed) {
-      try {
-        const res = await fetch(
-          `/api/marketplace/stores/${encodeURIComponent(id)}`,
-          {
-            method: "DELETE",
-          },
-        );
-        const json = await res.json();
-        if (json.status === "success") {
-          setConnectedStores((prev) => {
-            const updated = prev.filter(
-              (item) => item.id !== id && item.shopId !== id,
-            );
-            localStorage.setItem(STORAGE_KEY_TOKO, JSON.stringify(updated));
-            return updated;
-          });
-          toastSuccess(`Koneksi toko ${name} berhasil diputuskan`);
-        } else {
-          toastError(json.message || "Gagal memutuskan koneksi toko");
-        }
-      } catch (err) {
-        console.error("Error disconnecting store:", err);
-        // Fallback UI filter
+  const handleDisconnect = (store) => {
+    setDeleteProductsOnDisconnect(false);
+    setDisconnectModal(store);
+  };
+
+  const confirmDisconnectStore = async () => {
+    if (!disconnectModal) return;
+    const { id, shopName: name } = disconnectModal;
+    setIsDisconnecting(true);
+    try {
+      const qs = deleteProductsOnDisconnect ? "?delete_products=1" : "";
+      const res = await fetch(
+        `/api/marketplace/stores/${encodeURIComponent(id)}${qs}`,
+        {
+          method: "DELETE",
+        },
+      );
+      const json = await res.json();
+      if (json.status === "success") {
         setConnectedStores((prev) => {
           const updated = prev.filter(
             (item) => item.id !== id && item.shopId !== id,
@@ -313,8 +304,22 @@ export default function MarketplaceView({ onBack, onNavigate }) {
           localStorage.setItem(STORAGE_KEY_TOKO, JSON.stringify(updated));
           return updated;
         });
-        toastSuccess(`Koneksi toko ${name} diputuskan`);
+        if (deleteProductsOnDisconnect) {
+          try {
+            localStorage.removeItem("ruangmarket_produk_marketplace_v1");
+            window.dispatchEvent(new Event("storage"));
+          } catch (_) {}
+        }
+        toastSuccess(json.message || `Koneksi toko ${name} berhasil diputuskan`);
+        setDisconnectModal(null);
+      } else {
+        toastError(json.message || "Gagal memutuskan koneksi toko");
       }
+    } catch (err) {
+      console.error("Error disconnecting store:", err);
+      toastError(`Gagal memutuskan koneksi toko: ${err.message}`);
+    } finally {
+      setIsDisconnecting(false);
     }
   };
 
@@ -1950,9 +1955,7 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                                   <button
                                     type="button"
                                     title="Putuskan Hubungan Toko"
-                                    onClick={() =>
-                                      handleDisconnect(item.id, item.shopName)
-                                    }
+                                    onClick={() => handleDisconnect(item)}
                                     style={{
                                       height: "26px",
                                       padding: "0 7px",
@@ -2441,6 +2444,155 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                 100% { width: 30%; margin-left: 70%; }
               }
             `}</style>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI PUTUS TOKO + OPSI HAPUS PRODUK MARKETPLACE */}
+      {disconnectModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.6)",
+            backdropFilter: "blur(3px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 9999,
+            padding: "16px",
+          }}
+          onClick={() => {
+            if (!isDisconnecting) setDisconnectModal(null);
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "460px",
+              backgroundColor: "var(--card-bg)",
+              border: "var(--card-border)",
+              borderRadius: "var(--card-radius)",
+              boxShadow: "0 20px 40px rgba(15, 23, 42, 0.28)",
+              overflow: "hidden",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                background: "linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)",
+                padding: "14px 18px",
+                color: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+              }}
+            >
+              <AlertCircle size={18} />
+              <div>
+                <div style={{ fontSize: "14.5px", fontWeight: "800" }}>
+                  Putuskan Koneksi Toko
+                </div>
+                <div style={{ fontSize: "11px", opacity: 0.9 }}>
+                  {disconnectModal.channelName || disconnectModal.channel} • Shop ID:{" "}
+                  {disconnectModal.shopId}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div style={{ fontSize: "12.5px", color: "#334155", lineHeight: 1.5 }}>
+                Yakin ingin memutuskan koneksi toko{" "}
+                <strong style={{ color: "#0f172a" }}>"{disconnectModal.shopName}"</strong>?
+                Sinkronisasi otomatis untuk toko ini akan dihentikan.
+              </div>
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "10px",
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  border: deleteProductsOnDisconnect
+                    ? "1.5px solid #dc2626"
+                    : "1px solid #cbd5e1",
+                  backgroundColor: deleteProductsOnDisconnect ? "#fef2f2" : "#f8fafc",
+                  cursor: isDisconnecting ? "not-allowed" : "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  disabled={isDisconnecting}
+                  checked={deleteProductsOnDisconnect}
+                  onChange={(e) => setDeleteProductsOnDisconnect(e.target.checked)}
+                  style={{ marginTop: "2px", width: "15px", height: "15px", accentColor: "#dc2626" }}
+                />
+                <div style={{ fontSize: "12px", lineHeight: 1.4 }}>
+                  <div style={{ fontWeight: "800", color: deleteProductsOnDisconnect ? "#991b1b" : "#0f172a" }}>
+                    Sekalian hapus data Produk Marketplace toko ini
+                  </div>
+                  <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+                    Hanya membersihkan katalog staging (<code>produk_marketplace</code>). Master Produk, Pesanan, Stok & Keuangan tetap aman.
+                  </div>
+                </div>
+              </label>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "8px",
+                  paddingTop: "6px",
+                  borderTop: "1px solid #e2e8f0",
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={isDisconnecting}
+                  onClick={() => setDisconnectModal(null)}
+                  style={{
+                    padding: "7px 14px",
+                    borderRadius: "6px",
+                    border: "1px solid #cbd5e1",
+                    backgroundColor: "#ffffff",
+                    color: "#334155",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    cursor: isDisconnecting ? "not-allowed" : "pointer",
+                  }}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isDisconnecting}
+                  onClick={confirmDisconnectStore}
+                  style={{
+                    padding: "7px 15px",
+                    borderRadius: "6px",
+                    border: "none",
+                    backgroundColor: isDisconnecting ? "#f87171" : "#dc2626",
+                    color: "#ffffff",
+                    fontSize: "12px",
+                    fontWeight: "800",
+                    cursor: isDisconnecting ? "wait" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                  }}
+                >
+                  <Trash2 size={13} />
+                  <span>
+                    {isDisconnecting
+                      ? "Memutuskan..."
+                      : deleteProductsOnDisconnect
+                        ? "Putus & Hapus Produk"
+                        : "Ya, Putuskan"}
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -236,16 +236,51 @@ export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, lar
     }
   }
 
-  // 4. DELETE Toko Terhubung dari Database MySQL
+  // 4. DELETE Toko Terhubung dari Database MySQL (opsional sekalian hapus produk_marketplace toko tersebut)
   const deleteMatch = pathname.match(/^\/api\/marketplace\/stores\/([^/]+)$/);
   if (deleteMatch && req.method === 'DELETE') {
     try {
       const storeId = decodeURIComponent(deleteMatch[1]);
+      const delProdParam = String(urlObj.searchParams.get('delete_products') || '').toLowerCase();
+      const deleteProducts = delProdParam === '1' || delProdParam === 'true';
+
+      const [storeRows] = await pool.query(
+        'SELECT id, saluran, id_toko, cipher_toko, nama_toko FROM toko_marketplace WHERE id = ? OR id_toko = ? LIMIT 1',
+        [storeId, storeId]
+      );
+      const targetStore = storeRows[0] || null;
+
       const [delRes] = await pool.query('DELETE FROM toko_marketplace WHERE id = ? OR id_toko = ?', [storeId, storeId]);
+
+      let deletedProducts = 0;
+      if (deleteProducts && targetStore) {
+        const ch = String(targetStore.saluran || '').toLowerCase();
+        const sId = String(targetStore.id_toko || '').trim();
+        const sCipher = String(targetStore.cipher_toko || '').trim();
+        const sName = String(targetStore.nama_toko || '').trim();
+
+        const [delProdRes] = await pool.query(
+          `DELETE FROM produk_marketplace
+           WHERE LOWER(saluran) = ?
+             AND (
+               (? != '' AND id_toko = ?)
+               OR (? != '' AND id_toko = ?)
+               OR (? != '' AND LOWER(TRIM(nama_toko)) = LOWER(TRIM(?)))
+             )`,
+          [ch, sId, sId, sCipher, sCipher, sName, sName]
+        );
+        deletedProducts = Number(delProdRes?.affectedRows || 0);
+      }
+
+      const msg = deleteProducts
+        ? `Koneksi toko diputuskan & ${deletedProducts.toLocaleString('id-ID')} produk marketplace toko ini ikut dihapus (Master Produk & Pesanan tetap aman).`
+        : 'Koneksi toko berhasil diputuskan (data produk marketplace & master tetap aman).';
+
       sendJson(res, 200, {
         status: 'success',
         deleted: Number(delRes?.affectedRows || 0),
-        message: 'Koneksi toko berhasil diputuskan dan dihapus dari database'
+        deleted_products: deletedProducts,
+        message: msg
       });
       return true;
     } catch (err) {
