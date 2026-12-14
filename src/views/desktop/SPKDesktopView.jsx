@@ -5917,440 +5917,954 @@ export default function SPKView() {
         </div>
       )}
       {/* Modal Edit Estimasi Kain Produk */}
-      {editKainModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.65)",
-            zIndex: 2500,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-          }}
-          onClick={() => setEditKainModal(null)}
-        >
+      {editKainModal && (() => {
+        const mtr = Number(editKainModal.kain_meter || 0);
+        const q = Math.max(1, Number(editKainModal.totalQty || 1));
+        const hrgMtr = Number(editKainModal.harga_kain_meter || 0);
+        const totalBiayaPrint = Math.round(Number(editKainModal.biaya_printing_total || 0));
+        const totalBiayaKain = Math.round(mtr * hrgMtr);
+        const totalBiaya = totalBiayaKain + totalBiayaPrint;
+        const biayaPerPcs = Math.round(totalBiaya / q);
+        const cmPerPcs = Math.round((mtr * 100) / q);
+        const kainPct = totalBiaya > 0 ? Math.round((totalBiayaKain / totalBiaya) * 100) : 100;
+        const printPct = totalBiaya > 0 ? Math.max(0, 100 - kainPct) : 0;
+        const activeSpkObj = detailBatch?.spk_list?.[editKainModal.spkIdx] || null;
+        const spkProdukItems = activeSpkObj?.produk_items || [];
+
+        return (
           <div
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "10px",
-              width: "100%",
-              maxWidth: "460px",
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "#f1f5f9",
+              zIndex: 2500,
+              display: "flex",
+              flexDirection: "column",
+              width: "100vw",
+              height: "100vh",
               overflow: "hidden",
-              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.25)",
             }}
-            onClick={(e) => e.stopPropagation()}
           >
-            {/* Header */}
+            {/* Full-Screen Header */}
             <div
               style={{
-                padding: "12px 16px",
-                background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+                padding: "14px 24px",
+                background: "linear-gradient(135deg, #064e3b 0%, #059669 55%, #0d9488 100%)",
                 color: "#ffffff",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
+                gap: "16px",
+                boxShadow: "0 4px 14px rgba(6, 78, 59, 0.22)",
+                flexShrink: 0,
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Scissors size={16} />
-                <span style={{ fontSize: "13px", fontWeight: "800" }}>
-                  Edit Estimasi Pemakaian Kain
-                </span>
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                <div
+                  style={{
+                    width: "40px",
+                    height: "40px",
+                    borderRadius: "10px",
+                    backgroundColor: "rgba(255, 255, 255, 0.16)",
+                    border: "1px solid rgba(255, 255, 255, 0.25)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Scissors size={20} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "16px", fontWeight: "800", letterSpacing: "-0.01em" }}>
+                      Edit Estimasi Pemakaian Kain & Jasa Printing
+                    </span>
+                    <span
+                      style={{
+                        padding: "2px 9px",
+                        borderRadius: "999px",
+                        backgroundColor: "rgba(255, 255, 255, 0.18)",
+                        border: "1px solid rgba(255, 255, 255, 0.28)",
+                        fontSize: "11px",
+                        fontWeight: "700",
+                      }}
+                    >
+                      {editKainModal.spkId || "-"}
+                    </span>
+                    {detailBatch?.no_produksi && (
+                      <span
+                        style={{
+                          padding: "2px 9px",
+                          borderRadius: "999px",
+                          backgroundColor: "rgba(15, 23, 42, 0.25)",
+                          fontSize: "11px",
+                          fontWeight: "700",
+                        }}
+                      >
+                        Produksi: {detailBatch.no_produksi}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: "12px", color: "rgba(255, 255, 255, 0.85)", marginTop: "2px" }}>
+                    Total Qty SPK: <b>{q} PCS</b> ({spkProdukItems.length} varian produk) • Biaya kain & printing otomatis dibagi rata ke HPP semua produk dalam SPK ini.
+                  </div>
+                </div>
               </div>
+
               <button
                 type="button"
                 onClick={() => setEditKainModal(null)}
                 style={{
-                  background: "transparent",
-                  border: "none",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "7px 14px",
+                  borderRadius: "8px",
+                  backgroundColor: "rgba(255, 255, 255, 0.15)",
+                  border: "1px solid rgba(255, 255, 255, 0.3)",
                   color: "#ffffff",
+                  fontSize: "12px",
+                  fontWeight: "700",
                   cursor: "pointer",
+                  flexShrink: 0,
                 }}
               >
                 <X size={16} />
+                <span>Tutup</span>
               </button>
             </div>
 
-            {/* Body */}
+            {/* Scrollable Body */}
             <div
               style={{
-                padding: "16px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "12px",
+                flex: 1,
+                overflowY: "auto",
+                padding: "20px 24px 28px",
+                backgroundColor: "var(--rm-bg-body, #f1f5f9)",
               }}
             >
-              {/* SPK Info */}
               <div
                 style={{
-                  padding: "8px 10px",
-                  borderRadius: "6px",
-                  backgroundColor: "#f8fafc",
-                  border: "1px solid #e2e8f0",
+                  maxWidth: "1360px",
+                  margin: "0 auto",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "18px",
                 }}
               >
+                {/* Top 4 Live KPI Summary Cards */}
                 <div
                   style={{
-                    fontSize: "12px",
-                    fontWeight: "800",
-                    color: "#0f172a",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                    gap: "14px",
                   }}
                 >
-                  Kebutuhan Kain Per SPK: {editKainModal.spkId || "-"}
+                  {/* KPI 1: Biaya Kain */}
+                  <div
+                    style={{
+                      backgroundColor: "#ffffff",
+                      borderRadius: "12px",
+                      border: "1px solid #d1fae5",
+                      padding: "14px 16px",
+                      boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                      borderTop: "3px solid #10b981",
+                    }}
+                  >
+                    <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      Total Biaya Kain
+                    </div>
+                    <div style={{ fontSize: "20px", fontWeight: "800", color: "#047857", marginTop: "6px" }}>
+                      Rp {totalBiayaKain.toLocaleString("id-ID")}
+                    </div>
+                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "4px" }}>
+                      {mtr} Meter × @Rp {hrgMtr.toLocaleString("id-ID")}/m
+                    </div>
+                  </div>
+
+                  {/* KPI 2: Jasa Printing */}
+                  <div
+                    style={{
+                      backgroundColor: "#ffffff",
+                      borderRadius: "12px",
+                      border: "1px solid #ede9fe",
+                      padding: "14px 16px",
+                      boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                      borderTop: "3px solid #8b5cf6",
+                    }}
+                  >
+                    <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      Total Jasa Printing
+                    </div>
+                    <div style={{ fontSize: "20px", fontWeight: "800", color: totalBiayaPrint > 0 ? "#6d28d9" : "#94a3b8", marginTop: "6px" }}>
+                      {totalBiayaPrint > 0 ? `Rp ${totalBiayaPrint.toLocaleString("id-ID")}` : "Rp 0"}
+                    </div>
+                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "4px" }}>
+                      {totalBiayaPrint > 0 ? `Total 1 SPK (${mtr} Meter)` : "Opsional — tanpa jasa printing"}
+                    </div>
+                  </div>
+
+                  {/* KPI 3: Total Bahan */}
+                  <div
+                    style={{
+                      backgroundColor: "#ffffff",
+                      borderRadius: "12px",
+                      border: "1px solid #bae6fd",
+                      padding: "14px 16px",
+                      boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                      borderTop: "3px solid #0284c7",
+                    }}
+                  >
+                    <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      Total Kain + Printing
+                    </div>
+                    <div style={{ fontSize: "20px", fontWeight: "800", color: "#0369a1", marginTop: "6px" }}>
+                      Rp {totalBiaya.toLocaleString("id-ID")}
+                    </div>
+                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "4px" }}>
+                      Akumulasi biaya bahan baku 1 SPK
+                    </div>
+                  </div>
+
+                  {/* KPI 4: Porsi per PCS */}
+                  <div
+                    style={{
+                      background: "linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)",
+                      borderRadius: "12px",
+                      border: "1px solid #6ee7b7",
+                      padding: "14px 16px",
+                      boxShadow: "0 2px 6px rgba(16, 185, 129, 0.12)",
+                      borderTop: "3px solid #059669",
+                    }}
+                  >
+                    <div style={{ fontSize: "11px", fontWeight: "800", color: "#065f46", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      Porsi Bahan / PCS
+                    </div>
+                    <div style={{ fontSize: "22px", fontWeight: "900", color: "#047857", marginTop: "4px" }}>
+                      Rp {biayaPerPcs.toLocaleString("id-ID")}
+                      <span style={{ fontSize: "12px", fontWeight: "700", color: "#059669" }}>/pcs</span>
+                    </div>
+                    <div style={{ fontSize: "11.5px", color: "#047857", marginTop: "4px", fontWeight: "600" }}>
+                      Dibagi {q} PCS • Estimasi ~{cmPerPcs} cm/pcs
+                    </div>
+                  </div>
                 </div>
+
+                {/* Main 2-Column Workspace */}
                 <div
                   style={{
-                    fontSize: "10.5px",
-                    color: "#64748b",
-                    marginTop: "2px",
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0, 1.05fr) minmax(0, 0.95fr)",
+                    gap: "18px",
+                    alignItems: "start",
                   }}
                 >
-                  Total Qty SPK:{" "}
-                  <b style={{ color: "#047857" }}>{editKainModal.totalQty || 1} PCS</b> • Biaya kain otomatis dibagi rata ke HPP semua produk di SPK ini.
+                  {/* LEFT COLUMN: Input Form Cards */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                    {/* Card 1: Pilih Kain */}
+                    <div
+                      style={{
+                        backgroundColor: "#ffffff",
+                        borderRadius: "12px",
+                        border: "1px solid var(--rm-card-border, #e2e8f0)",
+                        padding: "18px 20px",
+                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <span
+                            style={{
+                              width: "26px",
+                              height: "26px",
+                              borderRadius: "7px",
+                              backgroundColor: "#ecfdf5",
+                              color: "#059669",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontWeight: "800",
+                              fontSize: "12px",
+                            }}
+                          >
+                            1
+                          </span>
+                          <div>
+                            <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                              Jenis Kain & Sumber Bahan
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#64748b" }}>
+                              Pilih dari Master Kain atau ketik nama kain secara manual
+                            </div>
+                          </div>
+                        </div>
+                        {editKainModal.kain_nama && (
+                          <span
+                            style={{
+                              padding: "3px 10px",
+                              borderRadius: "999px",
+                              backgroundColor: "#f0fdf4",
+                              border: "1px solid #bbf7d0",
+                              color: "#15803d",
+                              fontSize: "11px",
+                              fontWeight: "700",
+                              maxWidth: "220px",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {editKainModal.kain_nama}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <div>
+                          <label
+                            style={{
+                              display: "block",
+                              fontSize: "11.5px",
+                              fontWeight: "700",
+                              color: "#334155",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            Pilih Kain (Dari Master Kain)
+                          </label>
+                          <select
+                            value={
+                              kainOptions.find(
+                                (k) =>
+                                  (k.kode_sku_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase() ||
+                                  (k.nama_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase()
+                              )?.kode_sku_kain || (editKainModal.kain_nama || "")
+                            }
+                            onChange={(e) => {
+                              const selectedVal = e.target.value;
+                              const found = kainOptions.find(
+                                (k) =>
+                                  k.kode_sku_kain === selectedVal ||
+                                  k.nama_kain === selectedVal ||
+                                  String(k.id) === selectedVal
+                              );
+                              if (found) {
+                                const hargaMtr = Number(found.harga_per_meter || 0);
+                                setEditKainModal({
+                                  ...editKainModal,
+                                  kain_nama: found.nama_kain || found.kode_sku_kain,
+                                  harga_kain_meter: hargaMtr > 0 ? hargaMtr : editKainModal.harga_kain_meter,
+                                });
+                              } else {
+                                setEditKainModal({
+                                  ...editKainModal,
+                                  kain_nama: selectedVal,
+                                });
+                              }
+                            }}
+                            style={{
+                              width: "100%",
+                              padding: "10px 12px",
+                              borderRadius: "8px",
+                              border: "1px solid #cbd5e1",
+                              fontSize: "13px",
+                              boxSizing: "border-box",
+                              backgroundColor: "#ffffff",
+                              color: "#0f172a",
+                              fontWeight: "600",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <option value="">-- Pilih Kain dari Master Kain --</option>
+                            {kainOptions.map((k, idx) => {
+                              const val = k.kode_sku_kain || k.nama_kain;
+                              const hrgMtr = Number(k.harga_per_meter || 0);
+                              return (
+                                <option key={k.id || idx} value={val}>
+                                  {k.kode_sku_kain ? `[${k.kode_sku_kain}] ` : ""}
+                                  {k.nama_kain || val}
+                                  {hrgMtr > 0
+                                    ? ` (@Rp ${hrgMtr.toLocaleString("id-ID")}/m)`
+                                    : ""}
+                                </option>
+                              );
+                            })}
+                            {editKainModal.kain_nama &&
+                              !kainOptions.some(
+                                (k) =>
+                                  (k.kode_sku_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase() ||
+                                  (k.nama_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase()
+                              ) && (
+                                <option value={editKainModal.kain_nama}>
+                                  {editKainModal.kain_nama} (Kustom / Saat Ini)
+                                </option>
+                              )}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            style={{
+                              display: "block",
+                              fontSize: "11px",
+                              fontWeight: "600",
+                              color: "#64748b",
+                              marginBottom: "5px",
+                            }}
+                          >
+                            Atau Ketik Nama / Kode Kain Manual
+                          </label>
+                          <input
+                            type="text"
+                            value={editKainModal.kain_nama || ""}
+                            onChange={(e) =>
+                              setEditKainModal({
+                                ...editKainModal,
+                                kain_nama: e.target.value,
+                              })
+                            }
+                            placeholder="Contoh: Katun Toyobo Navy / Bunga Matahari Biru..."
+                            style={{
+                              width: "100%",
+                              padding: "9px 12px",
+                              borderRadius: "8px",
+                              border: "1px dashed #cbd5e1",
+                              fontSize: "12.5px",
+                              boxSizing: "border-box",
+                              color: "#334155",
+                              backgroundColor: "#f8fafc",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Card 2: Pemakaian Kain & Harga per Meter */}
+                    <div
+                      style={{
+                        backgroundColor: "#ffffff",
+                        borderRadius: "12px",
+                        border: "1px solid var(--rm-card-border, #e2e8f0)",
+                        padding: "18px 20px",
+                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
+                        <span
+                          style={{
+                            width: "26px",
+                            height: "26px",
+                            borderRadius: "7px",
+                            backgroundColor: "#e0f2fe",
+                            color: "#0284c7",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontWeight: "800",
+                            fontSize: "12px",
+                          }}
+                        >
+                          2
+                        </span>
+                        <div>
+                          <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                            Pemakaian Kain & Harga Bahan
+                          </div>
+                          <div style={{ fontSize: "11px", color: "#64748b" }}>
+                            Mendukung angka desimal (contoh: 23,1 atau 45,75 meter)
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          gap: "14px",
+                        }}
+                      >
+                        <div>
+                          <label
+                            style={{
+                              display: "block",
+                              fontSize: "11.5px",
+                              fontWeight: "700",
+                              color: "#334155",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            Total Kain 1 SPK
+                          </label>
+                          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={editKainModal.kain_meter}
+                              onChange={(e) =>
+                                setEditKainModal({
+                                  ...editKainModal,
+                                  kain_meter: Number(e.target.value || 0),
+                                })
+                              }
+                              placeholder="Contoh: 23.1"
+                              style={{
+                                width: "100%",
+                                padding: "11px 62px 11px 14px",
+                                borderRadius: "8px",
+                                border: "1.5px solid #a7f3d0",
+                                backgroundColor: "#f0fdf4",
+                                fontSize: "15px",
+                                boxSizing: "border-box",
+                                fontWeight: "800",
+                                color: "#047857",
+                              }}
+                            />
+                            <span
+                              style={{
+                                position: "absolute",
+                                right: "12px",
+                                fontSize: "11.5px",
+                                fontWeight: "800",
+                                color: "#059669",
+                                pointerEvents: "none",
+                              }}
+                            >
+                              Meter
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            style={{
+                              display: "block",
+                              fontSize: "11.5px",
+                              fontWeight: "700",
+                              color: "#334155",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            Harga Kain per Meter
+                          </label>
+                          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                            <span
+                              style={{
+                                position: "absolute",
+                                left: "12px",
+                                fontSize: "12px",
+                                fontWeight: "800",
+                                color: "#0284c7",
+                                pointerEvents: "none",
+                              }}
+                            >
+                              Rp
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={formatNumberId(editKainModal.harga_kain_meter)}
+                              onChange={(e) =>
+                                setEditKainModal({
+                                  ...editKainModal,
+                                  harga_kain_meter: parseNumberId(e.target.value),
+                                })
+                              }
+                              placeholder="15.000"
+                              style={{
+                                width: "100%",
+                                padding: "11px 36px 11px 36px",
+                                borderRadius: "8px",
+                                border: "1.5px solid #bae6fd",
+                                backgroundColor: "#f0f9ff",
+                                fontSize: "15px",
+                                boxSizing: "border-box",
+                                fontWeight: "800",
+                                color: "#0284c7",
+                              }}
+                            />
+                            <span
+                              style={{
+                                position: "absolute",
+                                right: "12px",
+                                fontSize: "11px",
+                                fontWeight: "700",
+                                color: "#0284c7",
+                                pointerEvents: "none",
+                              }}
+                            >
+                              /m
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Card 3: Jasa Printing Total 1 SPK */}
+                    <div
+                      style={{
+                        backgroundColor: "#ffffff",
+                        borderRadius: "12px",
+                        border: "1px solid #ddd6fe",
+                        padding: "18px 20px",
+                        boxShadow: "0 1px 3px rgba(109, 40, 217, 0.06)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <span
+                            style={{
+                              width: "26px",
+                              height: "26px",
+                              borderRadius: "7px",
+                              backgroundColor: "#f5f3ff",
+                              color: "#7c3aed",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontWeight: "800",
+                              fontSize: "12px",
+                            }}
+                          >
+                            3
+                          </span>
+                          <div>
+                            <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                              Total Biaya Jasa Printing 1 SPK
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#64748b" }}>
+                              Opsional — isi total biaya printing keseluruhan untuk {mtr} meter kain ini (kosongkan jika tanpa printing)
+                            </div>
+                          </div>
+                        </div>
+
+                        {totalBiayaPrint > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditKainModal({
+                                ...editKainModal,
+                                biaya_printing_total: 0,
+                              })
+                            }
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: "6px",
+                              border: "1px solid #ddd6fe",
+                              backgroundColor: "#f5f3ff",
+                              color: "#6d28d9",
+                              fontSize: "11px",
+                              fontWeight: "700",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Kosongkan
+                          </button>
+                        )}
+                      </div>
+
+                      <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                        <span
+                          style={{
+                            position: "absolute",
+                            left: "14px",
+                            fontSize: "13px",
+                            fontWeight: "800",
+                            color: "#7c3aed",
+                            pointerEvents: "none",
+                          }}
+                        >
+                          Rp
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={
+                            Number(editKainModal.biaya_printing_total || 0) > 0
+                              ? formatNumberId(editKainModal.biaya_printing_total)
+                              : ""
+                          }
+                          onChange={(e) =>
+                            setEditKainModal({
+                              ...editKainModal,
+                              biaya_printing_total: parseNumberId(e.target.value),
+                            })
+                          }
+                          placeholder="Kosongkan jika tanpa jasa printing"
+                          style={{
+                            width: "100%",
+                            padding: "12px 14px 12px 40px",
+                            borderRadius: "8px",
+                            border: "1.5px solid #c4b5fd",
+                            backgroundColor: "#faf5ff",
+                            fontSize: "16px",
+                            boxSizing: "border-box",
+                            fontWeight: "800",
+                            color: "#6d28d9",
+                          }}
+                        />
+                      </div>
+
+                      {totalBiayaPrint > 0 && mtr > 0 && (
+                        <div style={{ marginTop: "8px", fontSize: "11.5px", color: "#6d28d9", fontWeight: "600" }}>
+                          Rata-rata jasa printing: ~Rp {Math.round(totalBiayaPrint / mtr).toLocaleString("id-ID")}/meter • Rp {Math.round(totalBiayaPrint / q).toLocaleString("id-ID")}/pcs
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* RIGHT COLUMN: Visual Breakdown & Affected Products */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                    {/* Card: Rincian & Proporsi Biaya */}
+                    <div
+                      style={{
+                        backgroundColor: "#ffffff",
+                        borderRadius: "12px",
+                        border: "1px solid var(--rm-card-border, #e2e8f0)",
+                        padding: "18px 20px",
+                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <Calculator size={16} color="#059669" />
+                          <span style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                            Rincian Kalkulasi Bahan Per SPK
+                          </span>
+                        </div>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "#059669", backgroundColor: "#ecfdf5", padding: "3px 8px", borderRadius: "999px" }}>
+                          Real-time
+                        </span>
+                      </div>
+
+                      {/* Stacked Proportion Bar */}
+                      <div style={{ marginBottom: "14px" }}>
+                        <div
+                          style={{
+                            height: "10px",
+                            borderRadius: "999px",
+                            backgroundColor: "#e2e8f0",
+                            overflow: "hidden",
+                            display: "flex",
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${kainPct}%`,
+                              backgroundColor: "#10b981",
+                              transition: "width 0.2s ease",
+                            }}
+                          />
+                          {totalBiayaPrint > 0 && (
+                            <div
+                              style={{
+                                width: `${printPct}%`,
+                                backgroundColor: "#8b5cf6",
+                                transition: "width 0.2s ease",
+                              }}
+                            />
+                          )}
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginTop: "6px", color: "#475569", fontWeight: "600" }}>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                            <span style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#10b981", display: "inline-block" }} />
+                            Kain ({kainPct}%)
+                          </span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                            <span style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#8b5cf6", display: "inline-block" }} />
+                            Printing ({printPct}%)
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Breakdown Lines */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "12.5px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "8px", borderBottom: "1px dashed #e2e8f0" }}>
+                          <span style={{ color: "#475569" }}>
+                            Biaya Kain ({mtr} m × @Rp {hrgMtr.toLocaleString("id-ID")}/m)
+                          </span>
+                          <b style={{ color: "#047857" }}>Rp {totalBiayaKain.toLocaleString("id-ID")}</b>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "8px", borderBottom: "1px dashed #e2e8f0" }}>
+                          <span style={{ color: "#475569" }}>
+                            Total Jasa Printing ({mtr} m)
+                          </span>
+                          <b style={{ color: totalBiayaPrint > 0 ? "#6d28d9" : "#94a3b8" }}>
+                            Rp {totalBiayaPrint.toLocaleString("id-ID")}
+                          </b>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "8px", borderBottom: "1px solid #e2e8f0" }}>
+                          <span style={{ fontWeight: "800", color: "#0f172a" }}>Total Biaya Bahan 1 SPK</span>
+                          <b style={{ fontSize: "14px", color: "#0369a1" }}>Rp {totalBiaya.toLocaleString("id-ID")}</b>
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "10px 12px",
+                            borderRadius: "8px",
+                            backgroundColor: "#f0fdf4",
+                            border: "1px solid #bbf7d0",
+                            marginTop: "2px",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: "12px", fontWeight: "800", color: "#166534" }}>
+                              Porsi Bahan per PCS ({q} PCS)
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#15803d" }}>
+                              Estimasi pemakaian kain ~{cmPerPcs} cm/pcs
+                            </div>
+                          </div>
+                          <div style={{ fontSize: "17px", fontWeight: "900", color: "#047857" }}>
+                            Rp {biayaPerPcs.toLocaleString("id-ID")}/pcs
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Card: Daftar Produk Terdampak di SPK */}
+                    <div
+                      style={{
+                        backgroundColor: "#ffffff",
+                        borderRadius: "12px",
+                        border: "1px solid var(--rm-card-border, #e2e8f0)",
+                        padding: "16px 20px",
+                        boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <Package size={15} color="#0284c7" />
+                          <span style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>
+                            Distribusi ke Produk dalam SPK ({spkProdukItems.length} Macam)
+                          </span>
+                        </div>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>
+                          Total {q} PCS
+                        </span>
+                      </div>
+
+                      {spkProdukItems.length > 0 ? (
+                        <div style={{ maxHeight: "260px", overflowY: "auto", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11.5px" }}>
+                            <thead>
+                              <tr style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0", textAlign: "left" }}>
+                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569" }}>Produk & SKU</th>
+                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Qty</th>
+                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Bahan / PCS</th>
+                                <th style={{ padding: "8px 10px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Subtotal Bahan</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {spkProdukItems.map((it, idx) => {
+                                const itQty = Number(it.qty || 0);
+                                const subBahan = Math.round(biayaPerPcs * itQty);
+                                return (
+                                  <tr
+                                    key={it.sku || idx}
+                                    style={{ borderBottom: idx === spkProdukItems.length - 1 ? "none" : "1px solid #f1f5f9" }}
+                                  >
+                                    <td style={{ padding: "8px 10px" }}>
+                                      <div style={{ fontWeight: "700", color: "#0f172a" }}>{it.nama_produk || "-"}</div>
+                                      <div style={{ fontSize: "10.5px", color: "#64748b", fontFamily: "monospace" }}>{it.sku || "-"}</div>
+                                    </td>
+                                    <td style={{ padding: "8px 10px", textAlign: "center", fontWeight: "700", color: "#334155" }}>
+                                      {itQty} PCS
+                                    </td>
+                                    <td style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#047857" }}>
+                                      Rp {biayaPerPcs.toLocaleString("id-ID")}
+                                    </td>
+                                    <td style={{ padding: "8px 10px", textAlign: "right", fontWeight: "800", color: "#0369a1" }}>
+                                      Rp {subBahan.toLocaleString("id-ID")}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: "12px", color: "#64748b", padding: "12px", backgroundColor: "#f8fafc", borderRadius: "8px", textAlign: "center" }}>
+                          Biaya kain & printing akan diterapkan ke seluruh produk pada SPK ini saat disimpan.
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
+            </div>
 
-              {/* Form Inputs */}
-              <div>
-                <label
+            {/* Sticky Bottom Footer */}
+            <div
+              style={{
+                padding: "14px 24px",
+                borderTop: "1px solid #e2e8f0",
+                backgroundColor: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+                flexShrink: 0,
+                boxShadow: "0 -4px 12px rgba(15, 23, 42, 0.04)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: "12.5px", color: "#475569" }}>
+                <span>
+                  Total Bahan: <b style={{ color: "#0369a1" }}>Rp {totalBiaya.toLocaleString("id-ID")}</b>
+                </span>
+                <span>•</span>
+                <span>
+                  Porsi per PCS: <b style={{ color: "#047857" }}>Rp {biayaPerPcs.toLocaleString("id-ID")}/pcs</b> ({q} PCS)
+                </span>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <button
+                  type="button"
+                  onClick={() => setEditKainModal(null)}
                   style={{
-                    display: "block",
-                    fontSize: "11px",
-                    fontWeight: "700",
-                    color: "#334155",
-                    marginBottom: "4px",
-                  }}
-                >
-                  Pilih Kain (Dari Master Kain)
-                </label>
-                <select
-                  value={
-                    kainOptions.find(
-                      (k) =>
-                        (k.kode_sku_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase() ||
-                        (k.nama_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase()
-                    )?.kode_sku_kain || (editKainModal.kain_nama || "")
-                  }
-                  onChange={(e) => {
-                    const selectedVal = e.target.value;
-                    const found = kainOptions.find(
-                      (k) =>
-                        k.kode_sku_kain === selectedVal ||
-                        k.nama_kain === selectedVal ||
-                        String(k.id) === selectedVal
-                    );
-                    if (found) {
-                      const hargaMtr = Number(found.harga_per_meter || 0);
-                      setEditKainModal({
-                        ...editKainModal,
-                        kain_nama: found.nama_kain || found.kode_sku_kain,
-                        harga_kain_meter: hargaMtr > 0 ? hargaMtr : editKainModal.harga_kain_meter,
-                      });
-                    } else {
-                      setEditKainModal({
-                        ...editKainModal,
-                        kain_nama: selectedVal,
-                      });
-                    }
-                  }}
-                  style={{
-                    width: "100%",
-                    padding: "7px 10px",
-                    borderRadius: "5px",
+                    padding: "9px 18px",
+                    borderRadius: "8px",
                     border: "1px solid #cbd5e1",
-                    fontSize: "12px",
-                    boxSizing: "border-box",
                     backgroundColor: "#ffffff",
-                    color: "#0f172a",
-                    fontWeight: "600",
+                    color: "#475569",
+                    fontSize: "13px",
+                    fontWeight: "700",
                     cursor: "pointer",
                   }}
                 >
-                  <option value="">-- Pilih Kain dari Master Kain --</option>
-                  {kainOptions.map((k, idx) => {
-                    const val = k.kode_sku_kain || k.nama_kain;
-                    const hrgMtr = Number(k.harga_per_meter || 0);
-                    return (
-                      <option key={k.id || idx} value={val}>
-                        {k.kode_sku_kain ? `[${k.kode_sku_kain}] ` : ""}
-                        {k.nama_kain || val}
-                        {hrgMtr > 0
-                          ? ` (@Rp ${hrgMtr.toLocaleString("id-ID")}/m)`
-                          : ""}
-                      </option>
-                    );
-                  })}
-                  {editKainModal.kain_nama &&
-                    !kainOptions.some(
-                      (k) =>
-                        (k.kode_sku_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase() ||
-                        (k.nama_kain || "").trim().toLowerCase() === (editKainModal.kain_nama || "").trim().toLowerCase()
-                    ) && (
-                      <option value={editKainModal.kain_nama}>
-                        {editKainModal.kain_nama} (Kustom / Saat Ini)
-                      </option>
-                    )}
-                </select>
+                  Batal
+                </button>
 
-                <div style={{ marginTop: "5px" }}>
-                  <input
-                    type="text"
-                    value={editKainModal.kain_nama || ""}
-                    onChange={(e) =>
-                      setEditKainModal({
-                        ...editKainModal,
-                        kain_nama: e.target.value,
-                      })
-                    }
-                    placeholder="Atau ketik nama / kode kain manual..."
-                    style={{
-                      width: "100%",
-                      padding: "5px 8px",
-                      borderRadius: "4px",
-                      border: "1px dashed #cbd5e1",
-                      fontSize: "11px",
-                      boxSizing: "border-box",
-                      color: "#475569",
-                      backgroundColor: "#f8fafc",
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "10px",
-                }}
-              >
-                <div>
-                  <label
-                    style={{
-                      display: "block",
-                      fontSize: "11px",
-                      fontWeight: "700",
-                      color: "#334155",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    Total Kain 1 SPK (Meter)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={editKainModal.kain_meter}
-                    onChange={(e) =>
-                      setEditKainModal({
-                        ...editKainModal,
-                        kain_meter: Number(e.target.value || 0),
-                      })
-                    }
-                    placeholder="Contoh: 120"
-                    style={{
-                      width: "100%",
-                      padding: "7px 10px",
-                      borderRadius: "5px",
-                      border: "1px solid #cbd5e1",
-                      fontSize: "12px",
-                      boxSizing: "border-box",
-                      fontWeight: "700",
-                      color: "#047857",
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      display: "block",
-                      fontSize: "11px",
-                      fontWeight: "700",
-                      color: "#334155",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    Harga Kain per Meter (Rp)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={formatNumberId(editKainModal.harga_kain_meter)}
-                    onChange={(e) =>
-                      setEditKainModal({
-                        ...editKainModal,
-                        harga_kain_meter: parseNumberId(e.target.value),
-                      })
-                    }
-                    placeholder="Contoh: 15.000"
-                    style={{
-                      width: "100%",
-                      padding: "7px 10px",
-                      borderRadius: "5px",
-                      border: "1px solid #cbd5e1",
-                      fontSize: "12px",
-                      boxSizing: "border-box",
-                      fontWeight: "700",
-                      color: "#0284c7",
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
+                <button
+                  type="button"
+                  onClick={handleSaveEditKain}
                   style={{
-                    display: "block",
-                    fontSize: "11px",
-                    fontWeight: "700",
-                    color: "#334155",
-                    marginBottom: "4px",
+                    padding: "9px 22px",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+                    color: "#ffffff",
+                    fontSize: "13px",
+                    fontWeight: "800",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    boxShadow: "0 4px 10px rgba(5, 150, 105, 0.3)",
                   }}
                 >
-                  Total Biaya Jasa Printing 1 SPK (Rp){" "}
-                  <span style={{ fontWeight: "500", color: "#94a3b8" }}>(Opsional — kosongkan jika tidak ada)</span>
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={
-                    Number(editKainModal.biaya_printing_total || 0) > 0
-                      ? formatNumberId(editKainModal.biaya_printing_total)
-                      : ""
-                  }
-                  onChange={(e) =>
-                    setEditKainModal({
-                      ...editKainModal,
-                      biaya_printing_total: parseNumberId(e.target.value),
-                    })
-                  }
-                  placeholder="Kosongkan jika tanpa jasa printing"
-                  style={{
-                    width: "100%",
-                    padding: "7px 10px",
-                    borderRadius: "5px",
-                    border: "1px solid #cbd5e1",
-                    fontSize: "12px",
-                    boxSizing: "border-box",
-                    fontWeight: "700",
-                    color: "#7c3aed",
-                  }}
-                />
+                  <Check size={16} />
+                  <span>Simpan Estimasi Kain</span>
+                </button>
               </div>
-
-              {/* Live Calculation Preview */}
-              {(() => {
-                const mtr = Number(editKainModal.kain_meter || 0);
-                const q = Math.max(1, Number(editKainModal.totalQty || 1));
-                const hrgMtr = Number(editKainModal.harga_kain_meter || 0);
-                const totalBiayaPrint = Math.round(Number(editKainModal.biaya_printing_total || 0));
-                const totalBiayaKain = Math.round(mtr * hrgMtr);
-                const totalBiaya = totalBiayaKain + totalBiayaPrint;
-                const biayaPerPcs = Math.round(totalBiaya / q);
-                const cmPerPcs = Math.round((mtr * 100) / q);
-
-                return (
-                  <div
-                    style={{
-                      backgroundColor: "#f0fdf4",
-                      borderRadius: "6px",
-                      border: "1px solid #bbf7d0",
-                      padding: "10px 12px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "4px",
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontSize: "11px",
-                        fontWeight: "800",
-                        color: "#166534",
-                      }}
-                    >
-                      Hasil Kalkulasi Kain{totalBiayaPrint > 0 ? " & Printing" : ""} Per SPK:
-                    </div>
-                    <div style={{ fontSize: "12px", color: "#15803d" }}>
-                      Total Biaya Kain:{" "}
-                      <b>Rp {totalBiayaKain.toLocaleString("id-ID")}</b> ({mtr} m × @Rp{" "}
-                      {hrgMtr.toLocaleString("id-ID")}/m)
-                    </div>
-                    {totalBiayaPrint > 0 && (
-                      <div style={{ fontSize: "12px", color: "#6d28d9" }}>
-                        Total Jasa Printing ({mtr} m):{" "}
-                        <b>Rp {totalBiayaPrint.toLocaleString("id-ID")}</b>
-                      </div>
-                    )}
-                    {totalBiayaPrint > 0 && (
-                      <div style={{ fontSize: "12px", color: "#166534" }}>
-                        Total Kain + Printing:{" "}
-                        <b>Rp {totalBiaya.toLocaleString("id-ID")}</b>
-                      </div>
-                    )}
-                    <div style={{ fontSize: "12px", color: "#15803d" }}>
-                      Porsi per PCS ({q} PCS):{" "}
-                      <b>Rp {biayaPerPcs.toLocaleString("id-ID")}/pcs</b> (~{cmPerPcs} cm/pcs)
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Footer */}
-            <div
-              style={{
-                padding: "10px 16px",
-                borderTop: "1px solid #e2e8f0",
-                backgroundColor: "#f8fafc",
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: "8px",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setEditKainModal(null)}
-                style={{
-                  padding: "6px 12px",
-                  borderRadius: "5px",
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#ffffff",
-                  color: "#475569",
-                  fontSize: "11.5px",
-                  fontWeight: "700",
-                  cursor: "pointer",
-                }}
-              >
-                Batal
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveEditKain}
-                style={{
-                  padding: "6px 14px",
-                  borderRadius: "5px",
-                  border: "none",
-                  backgroundColor: "#059669",
-                  color: "#ffffff",
-                  fontSize: "11.5px",
-                  fontWeight: "700",
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "5px",
-                }}
-              >
-                <Check size={14} />
-                <span>Simpan Estimasi Kain</span>
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal Cetak SPK (Format A4) */}
       <CetakSPKModal
