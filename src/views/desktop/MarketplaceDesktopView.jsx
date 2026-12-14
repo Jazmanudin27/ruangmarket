@@ -355,6 +355,16 @@ export default function MarketplaceView({ onBack, onNavigate }) {
             ...d,
             company_code: activeCompany.code || "RSG",
           }));
+        } else if (
+          json.status === "success" &&
+          Array.isArray(json.data) &&
+          json.data.length === 0
+        ) {
+          toastError(
+            `Toko "${store.shopName}" mengembalikan 0 produk dari API ${channelTitle} (katalog kosong / belum ada produk aktif).`,
+          );
+          setSyncLoading(null);
+          return;
         } else {
           toastError(
             json.message || `Gagal menarik produk dari API ${channelTitle}`,

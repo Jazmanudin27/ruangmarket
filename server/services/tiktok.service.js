@@ -4,11 +4,12 @@ import '../config/env.js';
 
 export class TiktokService {
   constructor(config = {}) {
-    this.appKey = config.appKey || process.env.TIKTOK_APP_KEY || '6k51f66j8f7ki';
-    this.appSecret = config.appSecret || process.env.TIKTOK_APP_SECRET || '07ae917200c1af2fdc6fd6d7d39bc38f418bdbd1';
-    this.baseUrl = config.baseUrl || 'https://open-api.tiktokglobalshop.com';
+    const cleanEnv = (v) => String(v || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+    this.appKey = cleanEnv(config.appKey || process.env.TIKTOK_APP_KEY || '6k51f66j8f7ki');
+    this.appSecret = cleanEnv(config.appSecret || process.env.TIKTOK_APP_SECRET || '07ae917200c1af2fdc6fd6d7d39bc38f418bdbd1');
+    this.baseUrl = cleanEnv(config.baseUrl || 'https://open-api.tiktokglobalshop.com');
     this.authBaseUrl = 'https://services.tiktokshop.com/open/authorize';
-    this.redirectUri = config.redirectUri || 'https://market.ruangtech.com/tiktok/callback';
+    this.redirectUri = cleanEnv(config.redirectUri || 'https://market.ruangtech.com/tiktok/callback');
   }
 
   // 1. Generate Auth URL untuk Seller
@@ -127,9 +128,9 @@ export class TiktokService {
   }
 
   // 3. Search Products TikTok Shop
-  async getProductSearch(accessToken, shopCipher, pageToken = '') {
+  async getProductSearch(accessToken, shopCipher, pageToken = '', statusFilter = 'ACTIVATE') {
     const path = '/product/202309/products/search';
-    const body = { status: 'ACTIVATE' };
+    const body = statusFilter && statusFilter !== 'ALL' ? { status: statusFilter } : {};
     const bodyJson = JSON.stringify(body);
 
     const queryParams = {
@@ -164,23 +165,30 @@ export class TiktokService {
 
   // 4. Sinkronisasi SEMUA Produk TikTok & Ekstrak Tiap Varian SKU ke Format Staging
   async syncProducts(accessToken, shopCipher, customShopName = '', customShopId = '') {
-    const allProducts = [];
-    let pageToken = '';
-    let hasMore = true;
-    let pageCount = 0;
+    const fetchAllByStatus = async (statusFilter) => {
+      const collected = [];
+      let pageToken = '';
+      let hasMore = true;
+      let pageCount = 0;
 
-    // Loop pagination TikTok Shop sampai seluruh halaman habis
-    while (hasMore && pageCount < 50) {
-      pageCount++;
-      const result = await this.getProductSearch(accessToken, shopCipher, pageToken);
-      const list = result.products || [];
-      allProducts.push(...list);
+      while (hasMore && pageCount < 50) {
+        pageCount++;
+        const result = await this.getProductSearch(accessToken, shopCipher, pageToken, statusFilter);
+        const list = result.products || [];
+        collected.push(...list);
 
-      if (result.nextPageToken && result.nextPageToken !== pageToken && list.length > 0) {
-        pageToken = result.nextPageToken;
-      } else {
-        hasMore = false;
+        if (result.nextPageToken && result.nextPageToken !== pageToken && list.length > 0) {
+          pageToken = result.nextPageToken;
+        } else {
+          hasMore = false;
+        }
       }
+      return collected;
+    };
+
+    let allProducts = await fetchAllByStatus('ACTIVATE');
+    if (allProducts.length === 0) {
+      allProducts = await fetchAllByStatus('ALL');
     }
 
     const flattenedRows = [];
