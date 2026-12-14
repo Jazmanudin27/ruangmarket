@@ -66,6 +66,13 @@ function getSpkKainSummary(spk) {
     spk.harga_kain_meter !== ""
       ? Number(spk.harga_kain_meter || 0)
       : 0;
+  let hargaPrintingPerMeter =
+    spk &&
+    spk.harga_printing_meter !== undefined &&
+    spk.harga_printing_meter !== null &&
+    spk.harga_printing_meter !== ""
+      ? Number(spk.harga_printing_meter || 0)
+      : 0;
   let kainNama = String(spk?.kain_nama || "").trim();
 
   // Fallback SPK lama (belum ada kain_meter di level SPK): akumulasi dari produk_items
@@ -93,15 +100,20 @@ function getSpkKainSummary(spk) {
   if (!kainNama) kainNama = "Kain";
 
   const totalBiayaKain = Math.round(totalMeter * hargaPerMeter);
-  const biayaKainPerPcs = totalQty > 0 ? Math.round(totalBiayaKain / totalQty) : 0;
+  const totalBiayaPrinting = Math.round(totalMeter * hargaPrintingPerMeter);
+  const totalBiayaBahan = totalBiayaKain + totalBiayaPrinting;
+  const biayaKainPerPcs = totalQty > 0 ? Math.round(totalBiayaBahan / totalQty) : 0;
   const cmPerPcs = totalQty > 0 ? Math.round((totalMeter * 100) / totalQty) : 0;
 
   return {
     kainNama,
     totalMeter,
     hargaPerMeter,
+    hargaPrintingPerMeter,
     totalQty,
     totalBiayaKain,
+    totalBiayaPrinting,
+    totalBiayaBahan,
     biayaKainPerPcs,
     cmPerPcs,
   };
@@ -1340,12 +1352,17 @@ export default function SPKView() {
       patch.harga_kain_meter !== undefined
         ? Number(patch.harga_kain_meter || 0)
         : oldSum.hargaPerMeter;
+    const nextHargaPrinting =
+      patch.harga_printing_meter !== undefined
+        ? Number(patch.harga_printing_meter || 0)
+        : oldSum.hargaPrintingPerMeter;
 
     const draftSpk = {
       ...spk,
       kain_nama: nextKainNama,
       kain_meter: nextMeter,
       harga_kain_meter: nextHargaMeter,
+      harga_printing_meter: nextHargaPrinting,
     };
     const newSum = getSpkKainSummary(draftSpk);
     const hargaCm = Math.round(newSum.hargaPerMeter / 100);
@@ -1442,11 +1459,12 @@ export default function SPKView() {
   // Save Edit Kain SPK (dari Modal Detail Produksi)
   const handleSaveEditKain = async () => {
     if (!editKainModal) return;
-    const { mode, spkIdx, kain_nama, kain_meter, harga_kain_meter } = editKainModal;
+    const { mode, spkIdx, kain_nama, kain_meter, harga_kain_meter, harga_printing_meter } = editKainModal;
     const patch = {
       kain_nama: kain_nama || "Kain",
       kain_meter: Number(kain_meter || 0),
       harga_kain_meter: Number(harga_kain_meter || 0),
+      harga_printing_meter: Number(harga_printing_meter || 0),
     };
 
     if (mode === "detail" && detailBatch) {
@@ -2394,6 +2412,16 @@ export default function SPKView() {
                     NO
                   </th>
                   <th
+                    style={{
+                      padding: "5px 8px",
+                      textAlign: "center",
+                      width: "82px",
+                      border: "1px solid #cbd5e1",
+                    }}
+                  >
+                    DESIGN
+                  </th>
+                  <th
                     style={{ padding: "5px 8px", border: "1px solid #cbd5e1" }}
                   >
                     NO PRODUKSI & NO FAKTUR
@@ -2429,7 +2457,7 @@ export default function SPKView() {
                 {isLoadingSpk ? (
                   <tr>
                     <td
-                      colSpan="5"
+                      colSpan="6"
                       style={{
                         padding: "48px 16px",
                         textAlign: "center",
@@ -2466,7 +2494,7 @@ export default function SPKView() {
                 ) : paginatedBatches.length === 0 ? (
                   <tr>
                     <td
-                      colSpan="5"
+                      colSpan="6"
                       style={{
                         padding: "36px 16px",
                         textAlign: "center",
@@ -2516,7 +2544,96 @@ export default function SPKView() {
                           {rowNumber}
                         </td>
 
-                        {/* 2. NO PRODUKSI & NO FAKTUR (GROUPED) */}
+                        {/* 2. DESIGN THUMBNAIL (KLIK UNTUK ZOOM PREVIEW) */}
+                        <td
+                          style={{
+                            padding: "6px 8px",
+                            textAlign: "center",
+                            border: "1px solid #cbd5e1",
+                            verticalAlign: "middle",
+                          }}
+                        >
+                          {(() => {
+                            const designs = spkList
+                              .filter((s) => s && s.design_img)
+                              .map((s, sIdx) => ({
+                                url: s.design_img,
+                                title: `${batch.kode_produksi || "SPK"} — ${s.id_spk || s.no_spk || `SPK-${sIdx + 1}`}`,
+                              }));
+
+                            if (designs.length === 0) {
+                              return (
+                                <div
+                                  title="Belum ada file design SPK"
+                                  style={{
+                                    width: "46px",
+                                    height: "46px",
+                                    margin: "0 auto",
+                                    borderRadius: "6px",
+                                    border: "1px dashed #cbd5e1",
+                                    backgroundColor: "#f8fafc",
+                                    color: "#cbd5e1",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                  }}
+                                >
+                                  <ImageIcon size={16} />
+                                </div>
+                              );
+                            }
+
+                            const first = designs[0];
+                            return (
+                              <div
+                                style={{
+                                  position: "relative",
+                                  width: "46px",
+                                  height: "46px",
+                                  margin: "0 auto",
+                                  cursor: "pointer",
+                                }}
+                                title="Klik untuk memperbesar gambar design"
+                                onClick={() => setPreviewDesign(first)}
+                              >
+                                <img
+                                  src={first.url}
+                                  alt={first.title}
+                                  style={{
+                                    width: "46px",
+                                    height: "46px",
+                                    objectFit: "cover",
+                                    borderRadius: "6px",
+                                    border: "1px solid #94a3b8",
+                                    display: "block",
+                                    backgroundColor: "#ffffff",
+                                  }}
+                                />
+                                {designs.length > 1 && (
+                                  <span
+                                    style={{
+                                      position: "absolute",
+                                      right: "-4px",
+                                      bottom: "-4px",
+                                      backgroundColor: "#0284c7",
+                                      color: "#ffffff",
+                                      fontSize: "9px",
+                                      fontWeight: "800",
+                                      padding: "1px 4px",
+                                      borderRadius: "999px",
+                                      border: "1px solid #ffffff",
+                                      lineHeight: 1.1,
+                                    }}
+                                  >
+                                    +{designs.length - 1}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        {/* 3. NO PRODUKSI & NO FAKTUR (GROUPED) */}
                         <td
                           style={{
                             padding: "6px 10px",
@@ -3686,12 +3803,15 @@ export default function SPKView() {
                               </div>
                               <div>
                                 <div style={{ fontSize: "11px", fontWeight: "800", color: "#166534" }}>
-                                  Kebutuhan Kain Per SPK ({currentSpk.id_spk}): {spkKain.kainNama}
+                                  Kebutuhan Kain Per SPK ({currentSpk.id_spk || currentSpk.no_spk || `SPK-${detailActiveSpkIdx + 1}`}): {spkKain.kainNama}
                                 </div>
                                 <div style={{ fontSize: "11px", color: "#15803d", marginTop: "2px" }}>
                                   Total Kain: <b>{spkKain.totalMeter} Meter</b> × @Rp{" "}
-                                  {spkKain.hargaPerMeter.toLocaleString("id-ID")}/m ={" "}
-                                  <b>Rp {spkKain.totalBiayaKain.toLocaleString("id-ID")}</b> • Dibagi{" "}
+                                  {spkKain.hargaPerMeter.toLocaleString("id-ID")}/m
+                                  {spkKain.hargaPrintingPerMeter > 0
+                                    ? ` + Printing @Rp ${spkKain.hargaPrintingPerMeter.toLocaleString("id-ID")}/m`
+                                    : ""}{" "}
+                                  = <b>Rp {spkKain.totalBiayaBahan.toLocaleString("id-ID")}</b> • Dibagi{" "}
                                   <b>{spkKain.totalQty} PCS</b> ={" "}
                                   <b style={{ color: "#047857" }}>
                                     Rp {spkKain.biayaKainPerPcs.toLocaleString("id-ID")}/pcs
@@ -3707,11 +3827,12 @@ export default function SPKView() {
                                 setEditKainModal({
                                   mode: "detail",
                                   spkIdx: detailActiveSpkIdx,
-                                  spkId: currentSpk.id_spk,
+                                  spkId: currentSpk.id_spk || currentSpk.no_spk || `SPK-${detailActiveSpkIdx + 1}`,
                                   totalQty: spkKain.totalQty || 1,
                                   kain_nama: spkKain.kainNama,
                                   kain_meter: spkKain.totalMeter,
                                   harga_kain_meter: spkKain.hargaPerMeter,
+                                  harga_printing_meter: spkKain.hargaPrintingPerMeter || 0,
                                 })
                               }
                               style={{
@@ -4878,8 +4999,8 @@ export default function SPKView() {
                                 }}
                               >
                                 <span>
-                                  Total Biaya Kain:{" "}
-                                  <b>Rp {spkKain.totalBiayaKain.toLocaleString("id-ID")}</b>
+                                  Total Biaya Kain{spkKain.hargaPrintingPerMeter > 0 ? " + Printing" : ""}:{" "}
+                                  <b>Rp {spkKain.totalBiayaBahan.toLocaleString("id-ID")}</b>
                                 </span>
                                 <span>•</span>
                                 <span>
@@ -4895,7 +5016,7 @@ export default function SPKView() {
                             <div
                               style={{
                                 display: "grid",
-                                gridTemplateColumns: "1.6fr 1fr 1fr",
+                                gridTemplateColumns: "1.5fr 0.85fr 1fr 1fr",
                                 gap: "8px",
                                 alignItems: "end",
                               }}
@@ -5052,6 +5173,52 @@ export default function SPKView() {
                                       fontSize: "11.5px",
                                       fontWeight: "800",
                                       color: "#0f172a",
+                                      textAlign: "right",
+                                    }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label
+                                  style={{
+                                    display: "block",
+                                    fontSize: "10px",
+                                    fontWeight: "700",
+                                    color: "#334155",
+                                    marginBottom: "2px",
+                                  }}
+                                >
+                                  Jasa Printing (Rp / Meter)
+                                </label>
+                                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                                  <span style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b" }}>
+                                    Rp
+                                  </span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={
+                                      spkKain.hargaPrintingPerMeter > 0
+                                        ? formatNumberId(spkKain.hargaPrintingPerMeter)
+                                        : ""
+                                    }
+                                    onChange={(e) =>
+                                      handleUpdateSpkKainInForm(sIdx, {
+                                        harga_printing_meter: parseNumberId(e.target.value),
+                                      })
+                                    }
+                                    placeholder="Opsional"
+                                    style={{
+                                      width: "100%",
+                                      height: "28px",
+                                      padding: "0 8px",
+                                      borderRadius: "5px",
+                                      border: "1px solid #86efac",
+                                      backgroundColor: "#ffffff",
+                                      fontSize: "11.5px",
+                                      fontWeight: "800",
+                                      color: "#7c3aed",
                                       textAlign: "right",
                                     }}
                                   />
@@ -6028,12 +6195,56 @@ export default function SPKView() {
                 </div>
               </div>
 
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: "11px",
+                    fontWeight: "700",
+                    color: "#334155",
+                    marginBottom: "4px",
+                  }}
+                >
+                  Harga Jasa Printing per Meter (Rp){" "}
+                  <span style={{ fontWeight: "500", color: "#94a3b8" }}>(Opsional — kosongkan jika tidak ada)</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={
+                    Number(editKainModal.harga_printing_meter || 0) > 0
+                      ? formatNumberId(editKainModal.harga_printing_meter)
+                      : ""
+                  }
+                  onChange={(e) =>
+                    setEditKainModal({
+                      ...editKainModal,
+                      harga_printing_meter: parseNumberId(e.target.value),
+                    })
+                  }
+                  placeholder="Kosongkan jika tanpa jasa printing"
+                  style={{
+                    width: "100%",
+                    padding: "7px 10px",
+                    borderRadius: "5px",
+                    border: "1px solid #cbd5e1",
+                    fontSize: "12px",
+                    boxSizing: "border-box",
+                    fontWeight: "700",
+                    color: "#7c3aed",
+                  }}
+                />
+              </div>
+
               {/* Live Calculation Preview */}
               {(() => {
                 const mtr = Number(editKainModal.kain_meter || 0);
                 const q = Math.max(1, Number(editKainModal.totalQty || 1));
                 const hrgMtr = Number(editKainModal.harga_kain_meter || 0);
-                const totalBiaya = Math.round(mtr * hrgMtr);
+                const hrgPrint = Number(editKainModal.harga_printing_meter || 0);
+                const totalBiayaKain = Math.round(mtr * hrgMtr);
+                const totalBiayaPrint = Math.round(mtr * hrgPrint);
+                const totalBiaya = totalBiayaKain + totalBiayaPrint;
                 const biayaPerPcs = Math.round(totalBiaya / q);
                 const cmPerPcs = Math.round((mtr * 100) / q);
 
@@ -6056,15 +6267,22 @@ export default function SPKView() {
                         color: "#166534",
                       }}
                     >
-                      Hasil Kalkulasi Kain Per SPK:
+                      Hasil Kalkulasi Kain{hrgPrint > 0 ? " & Printing" : ""} Per SPK:
                     </div>
                     <div style={{ fontSize: "12px", color: "#15803d" }}>
                       Total Biaya Kain:{" "}
-                      <b>Rp {totalBiaya.toLocaleString("id-ID")}</b> ({mtr} m × @Rp{" "}
+                      <b>Rp {totalBiayaKain.toLocaleString("id-ID")}</b> ({mtr} m × @Rp{" "}
                       {hrgMtr.toLocaleString("id-ID")}/m)
                     </div>
+                    {hrgPrint > 0 && (
+                      <div style={{ fontSize: "12px", color: "#6d28d9" }}>
+                        Total Jasa Printing:{" "}
+                        <b>Rp {totalBiayaPrint.toLocaleString("id-ID")}</b> ({mtr} m × @Rp{" "}
+                        {hrgPrint.toLocaleString("id-ID")}/m)
+                      </div>
+                    )}
                     <div style={{ fontSize: "12px", color: "#15803d" }}>
-                      Porsi Kain per PCS ({q} PCS):{" "}
+                      Porsi per PCS ({q} PCS):{" "}
                       <b>Rp {biayaPerPcs.toLocaleString("id-ID")}/pcs</b> (~{cmPerPcs} cm/pcs)
                     </div>
                   </div>

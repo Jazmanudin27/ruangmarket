@@ -51,6 +51,7 @@ export default function ModalDetailHPP({
     nama_kain: spkKainContext?.kainNama || "Kain",
     total_meter: Number(spkKainContext?.totalMeter || 0),
     harga_per_meter: Number(spkKainContext?.hargaPerMeter || 15000),
+    harga_printing_meter: Number(spkKainContext?.hargaPrintingPerMeter || 0),
     total_qty_spk: Number(spkKainContext?.totalQty || 1),
   });
 
@@ -180,13 +181,15 @@ export default function ModalDetailHPP({
       nama_kain: spkKainContext.kainNama || "Kain",
       total_meter: Number(spkKainContext.totalMeter || 0),
       harga_per_meter: Number(spkKainContext.hargaPerMeter || 15000),
+      harga_printing_meter: Number(spkKainContext.hargaPrintingPerMeter || 0),
       total_qty_spk: Math.max(1, Number(spkKainContext.totalQty || 1)),
     });
   }, [isOpen, spkKainContext]);
 
   // Calculations: Otomatis selalu menjumlahkan Subtotal Kain + Subtotal Jasa
   const spkTotalBiayaKain = Math.round(
-    Number(spkKainState.total_meter || 0) * Number(spkKainState.harga_per_meter || 0)
+    Number(spkKainState.total_meter || 0) *
+      (Number(spkKainState.harga_per_meter || 0) + Number(spkKainState.harga_printing_meter || 0))
   );
   const spkBiayaKainPerPcs =
     Number(spkKainState.total_qty_spk || 0) > 0
@@ -421,6 +424,7 @@ export default function ModalDetailHPP({
                   kain_nama: spkKainState.nama_kain,
                   kain_meter: Number(spkKainState.total_meter || 0),
                   harga_kain_meter: Number(spkKainState.harga_per_meter || 0),
+                  harga_printing_meter: Number(spkKainState.harga_printing_meter || 0),
                 }
               : null,
             jasa_details: jasaDetails,
@@ -629,7 +633,7 @@ export default function ModalDetailHPP({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1.4fr 1fr 1fr",
+                    gridTemplateColumns: "1.3fr 0.8fr 1fr 1fr",
                     gap: "8px",
                   }}
                 >
@@ -665,7 +669,7 @@ export default function ModalDetailHPP({
                         marginBottom: "2px",
                       }}
                     >
-                      Total Kain SPK (Meter)
+                      Total Kain (m)
                     </label>
                     <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
                       <input
@@ -706,7 +710,7 @@ export default function ModalDetailHPP({
                         marginBottom: "2px",
                       }}
                     >
-                      Harga Kain (@Rp/Meter)
+                      Harga Kain (/m)
                     </label>
                     <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
                       <span style={{ fontSize: "10px", color: "#64748b" }}>Rp</span>
@@ -739,6 +743,50 @@ export default function ModalDetailHPP({
                       />
                     </div>
                   </div>
+
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        color: "#334155",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      Jasa Printing (/m)
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <span style={{ fontSize: "10px", color: "#64748b" }}>Rp</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={
+                          Number(spkKainState.harga_printing_meter || 0) > 0
+                            ? formatNumberId(spkKainState.harga_printing_meter)
+                            : ""
+                        }
+                        placeholder="Opsional"
+                        onChange={(e) =>
+                          setSpkKainState((prev) => ({
+                            ...prev,
+                            harga_printing_meter: parseNumberId(e.target.value),
+                          }))
+                        }
+                        style={{
+                          width: "100%",
+                          padding: "4px 8px",
+                          borderRadius: "4px",
+                          border: "1px solid #86efac",
+                          fontSize: "11px",
+                          textAlign: "right",
+                          fontWeight: "700",
+                          backgroundColor: "#ffffff",
+                          color: "#7c3aed",
+                        }}
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div
@@ -753,8 +801,11 @@ export default function ModalDetailHPP({
                   }}
                 >
                   <span>
-                    Rumus Per SPK: <b>{spkKainState.total_meter} m</b> × Rp{" "}
-                    {Number(spkKainState.harga_per_meter || 0).toLocaleString("id-ID")}/m ={" "}
+                    Rumus Per SPK: <b>{spkKainState.total_meter} m</b> × (Rp{" "}
+                    {Number(spkKainState.harga_per_meter || 0).toLocaleString("id-ID")}/m
+                    {Number(spkKainState.harga_printing_meter || 0) > 0
+                      ? ` + Printing Rp ${Number(spkKainState.harga_printing_meter).toLocaleString("id-ID")}/m`
+                      : ""}) ={" "}
                     <b>Rp {spkTotalBiayaKain.toLocaleString("id-ID")}</b> ÷{" "}
                     <b>{spkKainState.total_qty_spk} PCS</b> ={" "}
                     <b>Rp {spkBiayaKainPerPcs.toLocaleString("id-ID")}/pcs</b> (~{spkCmPerPcs} cm/pcs)
