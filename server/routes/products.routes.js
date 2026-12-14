@@ -29,6 +29,19 @@ async function ensureSkuColumns(pool) {
   skuColumnsEnsured = true;
 }
 
+let produkMarketplaceIdNumeric = null;
+async function isProdukMarketplaceIdNumeric(pool) {
+  if (produkMarketplaceIdNumeric !== null) return produkMarketplaceIdNumeric;
+  try {
+    const [cols] = await pool.query("SHOW COLUMNS FROM produk_marketplace LIKE 'id'");
+    const colType = String(cols?.[0]?.Type || '').toLowerCase();
+    produkMarketplaceIdNumeric = /int|decimal|numeric|bigint|double|float/.test(colType);
+  } catch (_) {
+    produkMarketplaceIdNumeric = false;
+  }
+  return produkMarketplaceIdNumeric;
+}
+
 function buildProductBaseFilters({ kodePerusahaan, channel, toko, search }) {
   const whereClauses = [];
   const whereParams = [];
@@ -866,9 +879,82 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
         }
       }
 
+      await ensureSkuColumns(pool);
+      const numericId = await isProdukMarketplaceIdNumeric(pool);
+
       for (const p of products) {
         const finalShopName = shopName || p.shopName || 'Shopee Store';
-        const cleanSku = (p.sku_marketplace || '').trim();
+        const cleanSku = (p.sku_marketplace || '').trim().slice(0, 120);
+        const cleanVarian = (p.varian_marketplace || 'Standard').slice(0, 500);
+        const cleanNama = (p.nama_produk || '').slice(0, 250);
+        const cleanModelId = String(p.model_id || '');
+        const cleanItemId = String(p.item_id || '');
+
+        if (numericId) {
+          const [existRows] = await pool.query(
+            `SELECT id FROM produk_marketplace
+             WHERE saluran = 'shopee'
+               AND id_produk_marketplace = ?
+               AND (
+                 (? != '' AND id_varian_marketplace = ?)
+                 OR varian = ?
+               )
+             ORDER BY id ASC
+             LIMIT 1`,
+            [cleanItemId, cleanModelId, cleanModelId, cleanVarian]
+          );
+
+          if (existRows.length > 0) {
+            const keepId = existRows[0].id;
+            await pool.query(
+              `UPDATE produk_marketplace
+               SET id_varian_marketplace = COALESCE(NULLIF(?, ''), id_varian_marketplace),
+                   nama_produk = ?,
+                   sku_marketplace = ?,
+                   harga_jual = ?,
+                   stok_marketplace = ?,
+                   varian = ?,
+                   nama_toko = ?,
+                   id_toko = ?,
+                   foto_produk = COALESCE(NULLIF(?, ''), foto_produk),
+                   ditarik_pada = CURRENT_TIMESTAMP,
+                   diperbarui_pada = CURRENT_TIMESTAMP
+               WHERE id = ?`,
+              [
+                cleanModelId, cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
+                cleanVarian, finalShopName, shopId, p.foto_produk || '', keepId
+              ]
+            );
+            if (cleanSku) {
+              await pool.query(
+                `DELETE FROM produk_marketplace WHERE saluran = 'shopee' AND LOWER(TRIM(nama_toko)) = LOWER(TRIM(?)) AND LOWER(TRIM(sku_marketplace)) = LOWER(?) AND id != ?`,
+                [finalShopName, cleanSku, keepId]
+              );
+            }
+          } else {
+            if (cleanSku) {
+              await pool.query(
+                `DELETE FROM produk_marketplace WHERE saluran = 'shopee' AND LOWER(TRIM(nama_toko)) = LOWER(TRIM(?)) AND LOWER(TRIM(sku_marketplace)) = LOWER(?)`,
+                [finalShopName, cleanSku]
+              );
+            }
+            await pool.query(
+              `INSERT INTO produk_marketplace (
+                id_produk_marketplace, id_varian_marketplace, kode_perusahaan, saluran,
+                nama_saluran, nama_toko, id_toko, nama_produk,
+                sku_marketplace, harga_jual, stok_marketplace, varian, foto_produk, status_mapping
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                cleanItemId, cleanModelId, 'RSG', 'shopee',
+                'Shopee Marketplace', finalShopName, shopId,
+                cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
+                cleanVarian, p.foto_produk || '', p.status || 'Belum Dimapping'
+              ]
+            );
+          }
+          continue;
+        }
+
         const uniqueId = `shopee_${shopId}_${p.item_id}_${p.model_id || '0'}`;
 
         // Hapus baris lama di toko yang sama jika SKU-nya sama tapi beda ID, atau ItemID+model sama tapi beda toko
@@ -880,7 +966,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
         }
         await pool.query(
           `DELETE FROM produk_marketplace WHERE saluran = 'shopee' AND id_produk_marketplace = ? AND varian = ? AND id != ?`,
-          [String(p.item_id), (p.varian_marketplace || 'Standard').slice(0, 500), uniqueId]
+          [cleanItemId, cleanVarian, uniqueId]
         );
 
         await pool.query(`
@@ -902,10 +988,10 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
             ditarik_pada = CURRENT_TIMESTAMP,
             diperbarui_pada = CURRENT_TIMESTAMP
         `, [
-          uniqueId, p.item_id, String(p.model_id || ''), 'RSG', 'shopee',
+          uniqueId, p.item_id, cleanModelId, 'RSG', 'shopee',
           'Shopee Marketplace', finalShopName, shopId,
-          (p.nama_produk || '').slice(0, 250), cleanSku.slice(0, 120), p.harga_jual || 0, p.stok_marketplace || 0,
-          (p.varian_marketplace || 'Standard').slice(0, 500), p.foto_produk || '', p.status || 'Belum Dimapping'
+          cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
+          cleanVarian, p.foto_produk || '', p.status || 'Belum Dimapping'
         ]);
       }
 
@@ -1031,10 +1117,83 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
         }
       }
 
+      await ensureSkuColumns(pool);
+      const numericId = await isProdukMarketplaceIdNumeric(pool);
+
       for (const p of products) {
         const finalShopName = p.shopName || shopName || 'TikTok Store';
         const finalShopId = p.shopId || shopId || shopCipher;
-        const cleanSku = (p.sku_marketplace || '').trim();
+        const cleanSku = (p.sku_marketplace || '').trim().slice(0, 120);
+        const cleanSkuId = String(p.sku_id || '');
+        const cleanItemId = String(p.item_id || '');
+        const cleanNama = (p.nama_produk || '').slice(0, 250);
+        const cleanVarian = (p.varian_marketplace || 'Standard').slice(0, 500);
+
+        if (numericId) {
+          const [existRows] = await pool.query(
+            `SELECT id FROM produk_marketplace
+             WHERE saluran = 'tiktok'
+               AND id_produk_marketplace = ?
+               AND (
+                 (? != '' AND id_varian_marketplace = ?)
+                 OR COALESCE(sku_marketplace, '') = ?
+               )
+             ORDER BY id ASC
+             LIMIT 1`,
+            [cleanItemId, cleanSkuId, cleanSkuId, cleanSku]
+          );
+
+          if (existRows.length > 0) {
+            const keepId = existRows[0].id;
+            await pool.query(
+              `UPDATE produk_marketplace
+               SET id_varian_marketplace = COALESCE(NULLIF(?, ''), id_varian_marketplace),
+                   nama_produk = ?,
+                   sku_marketplace = ?,
+                   harga_jual = ?,
+                   stok_marketplace = ?,
+                   varian = ?,
+                   nama_toko = ?,
+                   id_toko = ?,
+                   foto_produk = COALESCE(NULLIF(?, ''), foto_produk),
+                   ditarik_pada = CURRENT_TIMESTAMP,
+                   diperbarui_pada = CURRENT_TIMESTAMP
+               WHERE id = ?`,
+              [
+                cleanSkuId, cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
+                cleanVarian, finalShopName, finalShopId, p.foto_produk || '', keepId
+              ]
+            );
+            if (cleanSku) {
+              await pool.query(
+                `DELETE FROM produk_marketplace WHERE saluran = 'tiktok' AND LOWER(TRIM(nama_toko)) = LOWER(TRIM(?)) AND LOWER(TRIM(sku_marketplace)) = LOWER(?) AND id != ?`,
+                [finalShopName, cleanSku, keepId]
+              );
+            }
+          } else {
+            if (cleanSku) {
+              await pool.query(
+                `DELETE FROM produk_marketplace WHERE saluran = 'tiktok' AND LOWER(TRIM(nama_toko)) = LOWER(TRIM(?)) AND LOWER(TRIM(sku_marketplace)) = LOWER(?)`,
+                [finalShopName, cleanSku]
+              );
+            }
+            await pool.query(
+              `INSERT INTO produk_marketplace (
+                id_produk_marketplace, id_varian_marketplace, kode_perusahaan, saluran,
+                nama_saluran, nama_toko, id_toko, nama_produk,
+                sku_marketplace, harga_jual, stok_marketplace, varian, foto_produk, status_mapping
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                cleanItemId, cleanSkuId, 'RSG', 'tiktok',
+                'TikTok Shop', finalShopName, finalShopId,
+                cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
+                cleanVarian, p.foto_produk || '', p.status || 'Belum Dimapping'
+              ]
+            );
+          }
+          continue;
+        }
+
         const uniqueId = p.id || `tiktok_${finalShopId}_${p.item_id}_${p.sku_id || '0'}`;
 
         // Hapus baris lama di toko yang sama jika SKU-nya sama tapi beda ID, atau ItemID+SKU sama tapi nyangkut di toko lain
@@ -1046,7 +1205,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
         }
         await pool.query(
           `DELETE FROM produk_marketplace WHERE saluran = 'tiktok' AND id_produk_marketplace = ? AND COALESCE(sku_marketplace, '') = ? AND id != ?`,
-          [String(p.item_id), cleanSku, uniqueId]
+          [cleanItemId, cleanSku, uniqueId]
         );
 
         await pool.query(`
@@ -1068,10 +1227,10 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
             ditarik_pada = CURRENT_TIMESTAMP,
             diperbarui_pada = CURRENT_TIMESTAMP
         `, [
-          uniqueId, p.item_id, String(p.sku_id || ''), 'RSG', 'tiktok',
+          uniqueId, p.item_id, cleanSkuId, 'RSG', 'tiktok',
           'TikTok Shop', finalShopName, finalShopId,
-          p.nama_produk, cleanSku, p.harga_jual, p.stok_marketplace,
-          p.varian_marketplace, p.foto_produk || '', p.status || 'Belum Dimapping'
+          cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
+          cleanVarian, p.foto_produk || '', p.status || 'Belum Dimapping'
         ]);
       }
 
