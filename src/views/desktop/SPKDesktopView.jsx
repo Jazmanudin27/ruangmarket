@@ -3652,7 +3652,7 @@ export default function SPKView() {
                     <div>
                       {/* Kartu Kebutuhan Kain Per SPK */}
                       {(() => {
-                        const spkKain = getSpkKainSummary(spk);
+                        const spkKain = getSpkKainSummary(currentSpk);
                         return (
                           <div
                             style={{
@@ -3686,7 +3686,7 @@ export default function SPKView() {
                               </div>
                               <div>
                                 <div style={{ fontSize: "11px", fontWeight: "800", color: "#166534" }}>
-                                  Kebutuhan Kain Per SPK ({spk.id_spk}): {spkKain.kainNama}
+                                  Kebutuhan Kain Per SPK ({currentSpk.id_spk}): {spkKain.kainNama}
                                 </div>
                                 <div style={{ fontSize: "11px", color: "#15803d", marginTop: "2px" }}>
                                   Total Kain: <b>{spkKain.totalMeter} Meter</b> × @Rp{" "}
@@ -3707,7 +3707,7 @@ export default function SPKView() {
                                 setEditKainModal({
                                   mode: "detail",
                                   spkIdx: detailActiveSpkIdx,
-                                  spkId: spk.id_spk,
+                                  spkId: currentSpk.id_spk,
                                   totalQty: spkKain.totalQty || 1,
                                   kain_nama: spkKain.kainNama,
                                   kain_meter: spkKain.totalMeter,
@@ -3812,7 +3812,7 @@ export default function SPKView() {
                           </thead>
                           <tbody>
                             {pItems.map((p, pIdx) => {
-                              const spkSum = getSpkKainSummary(spk);
+                              const spkSum = getSpkKainSummary(currentSpk);
                               const hppVal = Number(p.hpp || p.harga_modal || p.cost_price || 0);
                               const totalHpp = hppVal * Number(p.qty || 1);
 
@@ -3898,7 +3898,7 @@ export default function SPKView() {
                                             currentKainNama: spkSum.kainNama,
                                             currentHargaKainCm: Math.round(spkSum.hargaPerMeter / 100),
                                             spkKainContext: {
-                                              spkId: spk.id_spk,
+                                              spkId: currentSpk.id_spk,
                                               ...spkSum,
                                             },
                                           })
@@ -3971,7 +3971,7 @@ export default function SPKView() {
                                   color: "#166534",
                                 }}
                               >
-                                Kain: <b>{getSpkKainSummary(spk).totalMeter} m</b>
+                                Kain: <b>{getSpkKainSummary(currentSpk).totalMeter} m</b>
                               </td>
                               <td
                                 style={{
