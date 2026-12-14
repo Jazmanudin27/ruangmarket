@@ -38,10 +38,21 @@ export default function ModalDetailHPP({
   currentPanjangKain = 200,
   currentKainNama = "",
   currentHargaKainCm = 150,
+  spkKainContext = null,
   onSave,
 }) {
+  const isSpkKainMode = Boolean(spkKainContext);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // State Kain Per SPK (jika dibuka dari SPK)
+  const [spkKainState, setSpkKainState] = useState({
+    sku_kain: spkKainContext?.kainNama || "",
+    nama_kain: spkKainContext?.kainNama || "Kain",
+    total_meter: Number(spkKainContext?.totalMeter || 0),
+    harga_per_meter: Number(spkKainContext?.hargaPerMeter || 15000),
+    total_qty_spk: Number(spkKainContext?.totalQty || 1),
+  });
 
   // Form state
   const [prodInfo, setProdInfo] = useState({
@@ -161,10 +172,36 @@ export default function ModalDetailHPP({
       });
   }, [isOpen, produkId, sku, namaProduk]);
 
+  // Sync spkKainState saat modal dibuka dari SPK
+  useEffect(() => {
+    if (!isOpen || !spkKainContext) return;
+    setSpkKainState({
+      sku_kain: spkKainContext.kainNama || "",
+      nama_kain: spkKainContext.kainNama || "Kain",
+      total_meter: Number(spkKainContext.totalMeter || 0),
+      harga_per_meter: Number(spkKainContext.hargaPerMeter || 15000),
+      total_qty_spk: Math.max(1, Number(spkKainContext.totalQty || 1)),
+    });
+  }, [isOpen, spkKainContext]);
+
   // Calculations: Otomatis selalu menjumlahkan Subtotal Kain + Subtotal Jasa
-  const subtotalKain = Math.round(
-    Number(kainState.panjang_kain_cm || 0) * Number(kainState.harga_kain_cm || 0)
+  const spkTotalBiayaKain = Math.round(
+    Number(spkKainState.total_meter || 0) * Number(spkKainState.harga_per_meter || 0)
   );
+  const spkBiayaKainPerPcs =
+    Number(spkKainState.total_qty_spk || 0) > 0
+      ? Math.round(spkTotalBiayaKain / Number(spkKainState.total_qty_spk))
+      : 0;
+  const spkCmPerPcs =
+    Number(spkKainState.total_qty_spk || 0) > 0
+      ? Math.round((Number(spkKainState.total_meter || 0) * 100) / Number(spkKainState.total_qty_spk))
+      : 0;
+
+  const subtotalKain = isSpkKainMode
+    ? spkBiayaKainPerPcs
+    : Math.round(
+        Number(kainState.panjang_kain_cm || 0) * Number(kainState.harga_kain_cm || 0)
+      );
   const subtotalJasa = jasaDetails.reduce(
     (sum, it) => sum + Number(it.total || 0),
     0
@@ -256,23 +293,25 @@ export default function ModalDetailHPP({
       subtitle: `@Rp ${Number(k.harga_per_meter || 0).toLocaleString("id-ID")}/m`,
     }));
 
+    const activeNamaKain = isSpkKainMode ? spkKainState.nama_kain : kainState.nama_kain;
+    const activeHargaMeter = isSpkKainMode ? spkKainState.harga_per_meter : kainState.harga_per_meter;
     if (
-      kainState.nama_kain &&
+      activeNamaKain &&
       !pilihanKain.some(
         (k) =>
-          k.kode_sku_kain === kainState.nama_kain ||
-          k.nama_kain === kainState.nama_kain
+          k.kode_sku_kain === activeNamaKain ||
+          k.nama_kain === activeNamaKain
       )
     ) {
       opts.unshift({
-        value: kainState.nama_kain,
-        label: `${kainState.nama_kain} (Manual)`,
-        subtitle: `@Rp ${Number(kainState.harga_per_meter || 0).toLocaleString("id-ID")}/m`,
+        value: activeNamaKain,
+        label: `${activeNamaKain} (Manual)`,
+        subtitle: `@Rp ${Number(activeHargaMeter || 0).toLocaleString("id-ID")}/m`,
       });
     }
 
     return opts;
-  }, [pilihanKain, kainState.nama_kain, kainState.harga_per_meter]);
+  }, [pilihanKain, kainState.nama_kain, kainState.harga_per_meter, isSpkKainMode, spkKainState.nama_kain, spkKainState.harga_per_meter]);
 
   // Options untuk SearchableSelect Jasa Konveksi
   const jasaOptions = React.useMemo(() => {
@@ -300,19 +339,36 @@ export default function ModalDetailHPP({
     if (found) {
       const hrgMtr = Number(found.harga_per_meter || 15000);
       const hrgCm = Math.round(hrgMtr / 100);
-      setKainState((prev) => ({
-        ...prev,
-        sku_kain: found.kode_sku_kain || sel,
-        nama_kain: found.nama_kain || sel,
-        harga_kain_cm: hrgCm,
-        harga_per_meter: hrgMtr,
-      }));
+      if (isSpkKainMode) {
+        setSpkKainState((prev) => ({
+          ...prev,
+          sku_kain: found.kode_sku_kain || sel,
+          nama_kain: found.nama_kain || sel,
+          harga_per_meter: hrgMtr,
+        }));
+      } else {
+        setKainState((prev) => ({
+          ...prev,
+          sku_kain: found.kode_sku_kain || sel,
+          nama_kain: found.nama_kain || sel,
+          harga_kain_cm: hrgCm,
+          harga_per_meter: hrgMtr,
+        }));
+      }
     } else {
-      setKainState((prev) => ({
-        ...prev,
-        sku_kain: sel,
-        nama_kain: sel,
-      }));
+      if (isSpkKainMode) {
+        setSpkKainState((prev) => ({
+          ...prev,
+          sku_kain: sel,
+          nama_kain: sel,
+        }));
+      } else {
+        setKainState((prev) => ({
+          ...prev,
+          sku_kain: sel,
+          nama_kain: sel,
+        }));
+      }
     }
   };
 
@@ -320,12 +376,17 @@ export default function ModalDetailHPP({
   const handleSave = async () => {
     setSaving(true);
     try {
+      const effectivePanjangCm = isSpkKainMode ? spkCmPerPcs : Number(kainState.panjang_kain_cm || 0);
+      const effectiveSkuKain = isSpkKainMode
+        ? (spkKainState.sku_kain || spkKainState.nama_kain)
+        : (kainState.sku_kain || kainState.nama_kain);
+
       const payload = {
         produk_id: prodInfo.id,
         sku: prodInfo.sku,
         harga_modal: finalHpp,
-        panjang_kain_cm: Number(kainState.panjang_kain_cm || 0),
-        sku_kain: kainState.sku_kain || kainState.nama_kain,
+        panjang_kain_cm: effectivePanjangCm,
+        sku_kain: effectiveSkuKain,
         id_kategori_hpp: idKategoriHpp || `HPP-${prodInfo.sku}`,
         nama_kategori_hpp: namaKategoriHpp || `HPP ${prodInfo.nama_produk}`,
         jasa_details: jasaDetails,
@@ -349,9 +410,19 @@ export default function ModalDetailHPP({
         if (onSave) {
           onSave({
             hpp: finalHpp,
-            panjang_kain_cm: Number(kainState.panjang_kain_cm || 0),
-            kain_nama: kainState.nama_kain,
-            harga_kain_cm: Number(kainState.harga_kain_cm || 0),
+            biaya_jasa_pcs: subtotalJasa,
+            panjang_kain_cm: effectivePanjangCm,
+            kain_nama: isSpkKainMode ? spkKainState.nama_kain : kainState.nama_kain,
+            harga_kain_cm: isSpkKainMode
+              ? Math.round(Number(spkKainState.harga_per_meter || 0) / 100)
+              : Number(kainState.harga_kain_cm || 0),
+            spk_kain: isSpkKainMode
+              ? {
+                  kain_nama: spkKainState.nama_kain,
+                  kain_meter: Number(spkKainState.total_meter || 0),
+                  harga_kain_meter: Number(spkKainState.harga_per_meter || 0),
+                }
+              : null,
             jasa_details: jasaDetails,
           });
         }
@@ -536,7 +607,11 @@ export default function ModalDetailHPP({
                 }}
               >
                 <Scissors size={13} color="#16a34a" />
-                <span>1. Biaya Bahan Baku / Kain:</span>
+                <span>
+                  {isSpkKainMode
+                    ? `1. Biaya Bahan Baku / Kain (Per SPK${spkKainContext?.spkId ? ` — ${spkKainContext.spkId}` : ""}):`
+                    : "1. Biaya Bahan Baku / Kain:"}
+                </span>
               </div>
               <div
                 style={{
@@ -545,144 +620,285 @@ export default function ModalDetailHPP({
                   color: "#15803d",
                 }}
               >
-                Subtotal: Rp {subtotalKain.toLocaleString("id-ID")}
+                Subtotal/PCS: Rp {subtotalKain.toLocaleString("id-ID")}
               </div>
             </div>
 
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1.4fr 1fr 1fr",
-                gap: "8px",
-              }}
-            >
-              {/* Jenis Kain */}
-              <div>
-                <label
+            {isSpkKainMode ? (
+              <>
+                <div
                   style={{
-                    display: "block",
-                    fontSize: "10px",
-                    fontWeight: "700",
-                    color: "#334155",
-                    marginBottom: "2px",
+                    display: "grid",
+                    gridTemplateColumns: "1.4fr 1fr 1fr",
+                    gap: "8px",
                   }}
                 >
-                  Pilih Kain (Master)
-                </label>
-                <SearchableSelect
-                  size="sm"
-                  placeholder="-- Cari / Pilih Kain --"
-                  value={kainState.sku_kain || kainState.nama_kain}
-                  onChange={handleKainChange}
-                  options={kainOptions}
-                  style={{ width: "100%" }}
-                />
-              </div>
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        color: "#334155",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      Pilih Kain (Master)
+                    </label>
+                    <SearchableSelect
+                      size="sm"
+                      placeholder="-- Cari / Pilih Kain --"
+                      value={spkKainState.sku_kain || spkKainState.nama_kain}
+                      onChange={handleKainChange}
+                      options={kainOptions}
+                      style={{ width: "100%" }}
+                    />
+                  </div>
 
-              {/* Panjang Kain (CM) */}
-              <div>
-                <label
-                  style={{
-                    display: "block",
-                    fontSize: "10px",
-                    fontWeight: "700",
-                    color: "#334155",
-                    marginBottom: "2px",
-                  }}
-                >
-                  Panjang Kain (CM)
-                </label>
-                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={kainState.panjang_kain_cm === 0 ? "" : formatNumberId(kainState.panjang_kain_cm)}
-                    placeholder="0"
-                    onChange={(e) =>
-                      setKainState((prev) => ({
-                        ...prev,
-                        panjang_kain_cm: parseNumberId(e.target.value),
-                      }))
-                    }
-                    style={{
-                      width: "100%",
-                      padding: "4px 8px",
-                      borderRadius: "4px",
-                      border: "1px solid #86efac",
-                      fontSize: "11px",
-                      textAlign: "right",
-                      fontWeight: "700",
-                      backgroundColor: "#ffffff",
-                      color: "#047857",
-                    }}
-                  />
-                  <span style={{ fontSize: "10px", color: "#64748b" }}>cm</span>
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        color: "#334155",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      Total Kain SPK (Meter)
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={spkKainState.total_meter}
+                        placeholder="0"
+                        onChange={(e) =>
+                          setSpkKainState((prev) => ({
+                            ...prev,
+                            total_meter: Number(e.target.value || 0),
+                          }))
+                        }
+                        style={{
+                          width: "100%",
+                          padding: "4px 8px",
+                          borderRadius: "4px",
+                          border: "1px solid #86efac",
+                          fontSize: "11px",
+                          textAlign: "right",
+                          fontWeight: "700",
+                          backgroundColor: "#ffffff",
+                          color: "#047857",
+                        }}
+                      />
+                      <span style={{ fontSize: "10px", color: "#64748b" }}>m</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        color: "#334155",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      Harga Kain (@Rp/Meter)
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <span style={{ fontSize: "10px", color: "#64748b" }}>Rp</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={
+                          spkKainState.harga_per_meter === 0
+                            ? ""
+                            : formatNumberId(spkKainState.harga_per_meter)
+                        }
+                        placeholder="0"
+                        onChange={(e) =>
+                          setSpkKainState((prev) => ({
+                            ...prev,
+                            harga_per_meter: parseNumberId(e.target.value),
+                          }))
+                        }
+                        style={{
+                          width: "100%",
+                          padding: "4px 8px",
+                          borderRadius: "4px",
+                          border: "1px solid #86efac",
+                          fontSize: "11px",
+                          textAlign: "right",
+                          fontWeight: "700",
+                          backgroundColor: "#ffffff",
+                          color: "#0f172a",
+                        }}
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              {/* Harga Kain (@Rp/CM) */}
-              <div>
-                <label
+                <div
                   style={{
-                    display: "block",
-                    fontSize: "10px",
-                    fontWeight: "700",
-                    color: "#334155",
-                    marginBottom: "2px",
+                    fontSize: "9.5px",
+                    color: "#166534",
+                    marginTop: "6px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: "4px",
                   }}
                 >
-                  Harga Kain (@Rp/CM)
-                </label>
-                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                  <span style={{ fontSize: "10px", color: "#64748b" }}>Rp</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={kainState.harga_kain_cm === 0 ? "" : formatNumberId(kainState.harga_kain_cm)}
-                    placeholder="0"
-                    onChange={(e) => {
-                      const val = parseNumberId(e.target.value);
-                      setKainState((prev) => ({
-                        ...prev,
-                        harga_kain_cm: val,
-                        harga_per_meter: val * 100,
-                      }));
-                    }}
-                    style={{
-                      width: "100%",
-                      padding: "4px 8px",
-                      borderRadius: "4px",
-                      border: "1px solid #86efac",
-                      fontSize: "11px",
-                      textAlign: "right",
-                      fontWeight: "700",
-                      backgroundColor: "#ffffff",
-                      color: "#0f172a",
-                    }}
-                  />
+                  <span>
+                    Rumus Per SPK: <b>{spkKainState.total_meter} m</b> × Rp{" "}
+                    {Number(spkKainState.harga_per_meter || 0).toLocaleString("id-ID")}/m ={" "}
+                    <b>Rp {spkTotalBiayaKain.toLocaleString("id-ID")}</b> ÷{" "}
+                    <b>{spkKainState.total_qty_spk} PCS</b> ={" "}
+                    <b>Rp {spkBiayaKainPerPcs.toLocaleString("id-ID")}/pcs</b> (~{spkCmPerPcs} cm/pcs)
+                  </span>
                 </div>
-              </div>
-            </div>
+              </>
+            ) : (
+              <>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1.4fr 1fr 1fr",
+                    gap: "8px",
+                  }}
+                >
+                  {/* Jenis Kain */}
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        color: "#334155",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      Pilih Kain (Master)
+                    </label>
+                    <SearchableSelect
+                      size="sm"
+                      placeholder="-- Cari / Pilih Kain --"
+                      value={kainState.sku_kain || kainState.nama_kain}
+                      onChange={handleKainChange}
+                      options={kainOptions}
+                      style={{ width: "100%" }}
+                    />
+                  </div>
 
-            <div
-              style={{
-                fontSize: "9.5px",
-                color: "#166534",
-                marginTop: "5px",
-                display: "flex",
-                justifyContent: "space-between",
-              }}
-            >
-              <span>
-                Rumus: {kainState.panjang_kain_cm} cm × Rp{" "}
-                {kainState.harga_kain_cm}/cm (
-                {((kainState.panjang_kain_cm || 0) / 100).toFixed(2)} Meter @Rp{" "}
-                {(Number(kainState.harga_kain_cm || 0) * 100).toLocaleString(
-                  "id-ID"
-                )}
-                /m)
-              </span>
-            </div>
+                  {/* Panjang Kain (CM) */}
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        color: "#334155",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      Panjang Kain (CM)
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={kainState.panjang_kain_cm === 0 ? "" : formatNumberId(kainState.panjang_kain_cm)}
+                        placeholder="0"
+                        onChange={(e) =>
+                          setKainState((prev) => ({
+                            ...prev,
+                            panjang_kain_cm: parseNumberId(e.target.value),
+                          }))
+                        }
+                        style={{
+                          width: "100%",
+                          padding: "4px 8px",
+                          borderRadius: "4px",
+                          border: "1px solid #86efac",
+                          fontSize: "11px",
+                          textAlign: "right",
+                          fontWeight: "700",
+                          backgroundColor: "#ffffff",
+                          color: "#047857",
+                        }}
+                      />
+                      <span style={{ fontSize: "10px", color: "#64748b" }}>cm</span>
+                    </div>
+                  </div>
+
+                  {/* Harga Kain (@Rp/CM) */}
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        color: "#334155",
+                        marginBottom: "2px",
+                      }}
+                    >
+                      Harga Kain (@Rp/CM)
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <span style={{ fontSize: "10px", color: "#64748b" }}>Rp</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={kainState.harga_kain_cm === 0 ? "" : formatNumberId(kainState.harga_kain_cm)}
+                        placeholder="0"
+                        onChange={(e) => {
+                          const val = parseNumberId(e.target.value);
+                          setKainState((prev) => ({
+                            ...prev,
+                            harga_kain_cm: val,
+                            harga_per_meter: val * 100,
+                          }));
+                        }}
+                        style={{
+                          width: "100%",
+                          padding: "4px 8px",
+                          borderRadius: "4px",
+                          border: "1px solid #86efac",
+                          fontSize: "11px",
+                          textAlign: "right",
+                          fontWeight: "700",
+                          backgroundColor: "#ffffff",
+                          color: "#0f172a",
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: "9.5px",
+                    color: "#166534",
+                    marginTop: "5px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <span>
+                    Rumus: {kainState.panjang_kain_cm} cm × Rp{" "}
+                    {kainState.harga_kain_cm}/cm (
+                    {((kainState.panjang_kain_cm || 0) / 100).toFixed(2)} Meter @Rp{" "}
+                    {(Number(kainState.harga_kain_cm || 0) * 100).toLocaleString(
+                      "id-ID"
+                    )}
+                    /m)
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Section 2: Biaya Jasa Konveksi */}

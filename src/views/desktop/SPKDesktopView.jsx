@@ -47,6 +47,66 @@ import CetakLabelBarcodeSPKModal from "../../components/CetakLabelBarcodeSPKModa
 import ModalScanSelesaiSPK from "../../components/ModalScanSelesaiSPK";
 import ModalDetailHPP from "../../components/ModalDetailHPP";
 
+// Helper hitung kebutuhan & biaya kain per SPK (dalam Meter, otomatis dibagi total Qty PCS SPK)
+function getSpkKainSummary(spk) {
+  const items = Array.isArray(spk?.produk_items) ? spk.produk_items : [];
+  const totalQty = items.reduce((acc, it) => acc + Math.max(0, Number(it.qty || 0)), 0);
+
+  const hasSpkLevel =
+    spk &&
+    spk.kain_meter !== undefined &&
+    spk.kain_meter !== null &&
+    spk.kain_meter !== "";
+
+  let totalMeter = hasSpkLevel ? Number(spk.kain_meter || 0) : 0;
+  let hargaPerMeter =
+    spk &&
+    spk.harga_kain_meter !== undefined &&
+    spk.harga_kain_meter !== null &&
+    spk.harga_kain_meter !== ""
+      ? Number(spk.harga_kain_meter || 0)
+      : 0;
+  let kainNama = String(spk?.kain_nama || "").trim();
+
+  // Fallback SPK lama (belum ada kain_meter di level SPK): akumulasi dari produk_items
+  if (!hasSpkLevel && items.length > 0) {
+    const totalCmLegacy = items.reduce((acc, it) => {
+      const cm = Number(it.panjang_kain_cm || parseFloat(it.estimasi_kain) || 0);
+      return acc + cm * Number(it.qty || 1);
+    }, 0);
+    totalMeter = Number((totalCmLegacy / 100).toFixed(2));
+    if (!hargaPerMeter) {
+      const firstHrgCm = Number(
+        items.find((it) => Number(it.harga_kain_cm || 0) > 0)?.harga_kain_cm || 150
+      );
+      hargaPerMeter = firstHrgCm * 100;
+    }
+    if (!kainNama) {
+      kainNama =
+        items.find((it) => it.kain_nama && it.kain_nama !== "Kain")?.kain_nama ||
+        items[0]?.kain_nama ||
+        "Kain";
+    }
+  }
+
+  if (!hargaPerMeter && totalMeter > 0) hargaPerMeter = 15000;
+  if (!kainNama) kainNama = "Kain";
+
+  const totalBiayaKain = Math.round(totalMeter * hargaPerMeter);
+  const biayaKainPerPcs = totalQty > 0 ? Math.round(totalBiayaKain / totalQty) : 0;
+  const cmPerPcs = totalQty > 0 ? Math.round((totalMeter * 100) / totalQty) : 0;
+
+  return {
+    kainNama,
+    totalMeter,
+    hargaPerMeter,
+    totalQty,
+    totalBiayaKain,
+    biayaKainPerPcs,
+    cmPerPcs,
+  };
+}
+
 export const SPK_STORAGE_KEY = "ruangmarket_spk_v2"; // version bump for new nested structure
 const PRODUK_STORAGE_KEY = "ruangmarket_produk_gamis_v4";
 
@@ -1270,79 +1330,140 @@ export default function SPKView() {
     });
   };
 
-  // Update Product Item inside a specific SPK
-  const handleUpdateProductInSPK = (spkIdx, prodIdx, field, val) => {
+  // Terapkan kain level SPK & otomatis update porsi biaya kain per PCS ke seluruh HPP produk di SPK
+  const applySpkKainToSpk = (spk, patch = {}) => {
+    const oldSum = getSpkKainSummary(spk);
+    const nextKainNama = patch.kain_nama !== undefined ? patch.kain_nama : oldSum.kainNama;
+    const nextMeter =
+      patch.kain_meter !== undefined ? Number(patch.kain_meter || 0) : oldSum.totalMeter;
+    const nextHargaMeter =
+      patch.harga_kain_meter !== undefined
+        ? Number(patch.harga_kain_meter || 0)
+        : oldSum.hargaPerMeter;
+
+    const draftSpk = {
+      ...spk,
+      kain_nama: nextKainNama,
+      kain_meter: nextMeter,
+      harga_kain_meter: nextHargaMeter,
+    };
+    const newSum = getSpkKainSummary(draftSpk);
+    const hargaCm = Math.round(newSum.hargaPerMeter / 100);
+
+    const updatedItems = (draftSpk.produk_items || []).map((it) => {
+      const baseJasa =
+        it.biaya_jasa_pcs !== undefined && it.biaya_jasa_pcs !== null
+          ? Number(it.biaya_jasa_pcs)
+          : Math.max(0, Number(it.hpp || 0) - oldSum.biayaKainPerPcs);
+      const q = Number(it.qty || 1);
+      return {
+        ...it,
+        biaya_jasa_pcs: baseJasa,
+        hpp: baseJasa + newSum.biayaKainPerPcs,
+        kain_nama: newSum.kainNama,
+        panjang_kain_cm: newSum.cmPerPcs,
+        harga_kain_cm: hargaCm,
+        estimasi_kain: buildEstimasiKain(newSum.kainNama, newSum.cmPerPcs, hargaCm, q),
+      };
+    });
+
+    return {
+      ...draftSpk,
+      produk_items: updatedItems,
+    };
+  };
+
+  const handleUpdateSpkKainInForm = (spkIdx, patch) => {
     setFormData((prev) => {
       const list = [...prev.spk_list];
-      const items = [...list[spkIdx].produk_items];
-      const current = { ...items[prodIdx], [field]: val };
-
-      // Jika qty atau panjang_kain_cm diubah, hitung ulang estimasi kain otomatis jika ada spesifikasi kain
-      if (field === "qty" || field === "panjang_kain_cm") {
-        const q = Number(field === "qty" ? val : current.qty || 0);
-        const kainNama =
-          current.kain_nama ||
-          current.estimasi_kain?.split(" - ")?.[0] ||
-          "Kain";
-        const cmPerPcs = Number(field === "panjang_kain_cm" ? val : current.panjang_kain_cm || 0);
-        const hargaCm = Number(current.harga_kain_cm || 0);
-        if (cmPerPcs > 0) {
-          current.estimasi_kain = buildEstimasiKain(
-            kainNama,
-            cmPerPcs,
-            hargaCm,
-            q,
-          );
-        }
-      }
-
-      items[prodIdx] = current;
-      list[spkIdx] = { ...list[spkIdx], produk_items: items };
+      if (!list[spkIdx]) return prev;
+      list[spkIdx] = applySpkKainToSpk(list[spkIdx], patch);
       return { ...prev, spk_list: list };
     });
   };
 
-  // Save Edit Estimasi Kain (Kain Nama, Panjang Kain cm, Harga Kain cm)
-  const handleSaveEditKain = () => {
-    if (!editKainModal) return;
-    const { spkIdx, prodIdx, kain_nama, panjang_kain_cm, harga_kain_cm, applyToAll } = editKainModal;
-    const cmVal = Number(panjang_kain_cm || 0);
-    const hrgVal = Number(harga_kain_cm || 0);
+  // Simpan perubahan kain/HPP SPK langsung dari Detail Produksi ke MySQL
+  const persistDetailSpkList = async (targetBatch, nextSpkList, successMsg) => {
+    if (!targetBatch) return;
+    const updatedBatch = { ...targetBatch, spk_list: nextSpkList };
+    setDetailBatch(updatedBatch);
+    setBatchList((prev) => prev.map((b) => (b.id === targetBatch.id ? updatedBatch : b)));
 
+    try {
+      const res = await fetch("/api/marketplace/spk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...updatedBatch,
+          id: targetBatch.id,
+          company_code: targetBatch.company_code || activeCompany?.code || "RSG",
+        }),
+      });
+      if (res.ok) {
+        if (successMsg) toastSuccess(successMsg);
+      } else {
+        toastError("Gagal menyimpan perubahan SPK ke database");
+      }
+    } catch (err) {
+      toastError(`Gagal menyimpan ke database: ${err.message}`);
+    }
+  };
+
+  // Update Product Item inside a specific SPK
+  const handleUpdateProductInSPK = (spkIdx, prodIdx, field, val) => {
     setFormData((prev) => {
       const list = [...prev.spk_list];
-      const spk = { ...list[spkIdx] };
+      const spk = list[spkIdx];
+      const oldSum = getSpkKainSummary(spk);
       const items = [...spk.produk_items];
+      const current = { ...items[prodIdx], [field]: val };
 
-      if (applyToAll) {
-        spk.produk_items = items.map((it) => {
-          const q = Number(it.qty || 1);
-          return {
-            ...it,
-            kain_nama: kain_nama,
-            panjang_kain_cm: cmVal,
-            harga_kain_cm: hrgVal,
-            estimasi_kain: buildEstimasiKain(kain_nama, cmVal, hrgVal, q),
-          };
-        });
-      } else {
-        const target = { ...items[prodIdx] };
-        const q = Number(target.qty || 1);
-        items[prodIdx] = {
-          ...target,
-          kain_nama: kain_nama,
-          panjang_kain_cm: cmVal,
-          harga_kain_cm: hrgVal,
-          estimasi_kain: buildEstimasiKain(kain_nama, cmVal, hrgVal, q),
-        };
-        spk.produk_items = items;
+      if (field === "hpp") {
+        current.biaya_jasa_pcs = Math.max(0, Number(val || 0) - oldSum.biayaKainPerPcs);
       }
 
-      list[spkIdx] = spk;
+      items[prodIdx] = current;
+      let updatedSpk = { ...spk, produk_items: items };
+
+      // Jika Qty berubah, otomatis bagi ulang total biaya kain SPK ke semua produk di SPK ini
+      if (field === "qty" && oldSum.totalMeter > 0) {
+        updatedSpk = applySpkKainToSpk(updatedSpk, {
+          kain_nama: oldSum.kainNama,
+          kain_meter: oldSum.totalMeter,
+          harga_kain_meter: oldSum.hargaPerMeter,
+        });
+      }
+
+      list[spkIdx] = updatedSpk;
       return { ...prev, spk_list: list };
     });
+  };
 
-    toastSuccess("Estimasi kain berhasil disimpan!");
+  // Save Edit Kain SPK (dari Modal Detail Produksi)
+  const handleSaveEditKain = async () => {
+    if (!editKainModal) return;
+    const { mode, spkIdx, kain_nama, kain_meter, harga_kain_meter } = editKainModal;
+    const patch = {
+      kain_nama: kain_nama || "Kain",
+      kain_meter: Number(kain_meter || 0),
+      harga_kain_meter: Number(harga_kain_meter || 0),
+    };
+
+    if (mode === "detail" && detailBatch) {
+      const nextSpkList = (detailBatch.spk_list || []).map((s, idx) =>
+        idx === spkIdx ? applySpkKainToSpk(s, patch) : s
+      );
+      await persistDetailSpkList(
+        detailBatch,
+        nextSpkList,
+        "Kebutuhan kain SPK & HPP produk berhasil diperbarui!"
+      );
+      setEditKainModal(null);
+      return;
+    }
+
+    handleUpdateSpkKainInForm(spkIdx, patch);
+    toastSuccess("Kebutuhan kain SPK berhasil diperbarui!");
     setEditKainModal(null);
   };
 
@@ -3529,6 +3650,93 @@ export default function SPKView() {
                     )}
 
                     <div>
+                      {/* Kartu Kebutuhan Kain Per SPK */}
+                      {(() => {
+                        const spkKain = getSpkKainSummary(spk);
+                        return (
+                          <div
+                            style={{
+                              marginBottom: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "6px",
+                              backgroundColor: "#f0fdf4",
+                              border: "1px solid #86efac",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              flexWrap: "wrap",
+                              gap: "10px",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                              <div
+                                style={{
+                                  width: "30px",
+                                  height: "30px",
+                                  borderRadius: "6px",
+                                  backgroundColor: "#dcfce7",
+                                  color: "#15803d",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <Scissors size={15} />
+                              </div>
+                              <div>
+                                <div style={{ fontSize: "11px", fontWeight: "800", color: "#166534" }}>
+                                  Kebutuhan Kain Per SPK ({spk.id_spk}): {spkKain.kainNama}
+                                </div>
+                                <div style={{ fontSize: "11px", color: "#15803d", marginTop: "2px" }}>
+                                  Total Kain: <b>{spkKain.totalMeter} Meter</b> × @Rp{" "}
+                                  {spkKain.hargaPerMeter.toLocaleString("id-ID")}/m ={" "}
+                                  <b>Rp {spkKain.totalBiayaKain.toLocaleString("id-ID")}</b> • Dibagi{" "}
+                                  <b>{spkKain.totalQty} PCS</b> ={" "}
+                                  <b style={{ color: "#047857" }}>
+                                    Rp {spkKain.biayaKainPerPcs.toLocaleString("id-ID")}/pcs
+                                  </b>{" "}
+                                  (~{spkKain.cmPerPcs} cm/pcs)
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditKainModal({
+                                  mode: "detail",
+                                  spkIdx: detailActiveSpkIdx,
+                                  spkId: spk.id_spk,
+                                  totalQty: spkKain.totalQty || 1,
+                                  kain_nama: spkKain.kainNama,
+                                  kain_meter: spkKain.totalMeter,
+                                  harga_kain_meter: spkKain.hargaPerMeter,
+                                })
+                              }
+                              style={{
+                                height: "28px",
+                                padding: "0 10px",
+                                borderRadius: "5px",
+                                border: "1px solid #16a34a",
+                                backgroundColor: "#ffffff",
+                                color: "#15803d",
+                                fontSize: "11px",
+                                fontWeight: "800",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Edit3 size={12} />
+                              <span>Edit Kain SPK</span>
+                            </button>
+                          </div>
+                        );
+                      })()}
+
                       <div
                         style={{
                           fontSize: "12px",
@@ -3582,14 +3790,11 @@ export default function SPKView() {
                               >
                                 QTY
                               </th>
-                              <th style={{ padding: "6px 8px" }}>
-                                ESTIMASI KAIN
-                              </th>
                               <th
                                 style={{
                                   padding: "6px 8px",
                                   textAlign: "right",
-                                  width: "95px",
+                                  width: "110px",
                                 }}
                               >
                                 HPP/PCS
@@ -3598,7 +3803,7 @@ export default function SPKView() {
                                 style={{
                                   padding: "6px 8px",
                                   textAlign: "right",
-                                  width: "105px",
+                                  width: "120px",
                                 }}
                               >
                                 TOTAL HPP
@@ -3607,9 +3812,7 @@ export default function SPKView() {
                           </thead>
                           <tbody>
                             {pItems.map((p, pIdx) => {
-                              const cm = Number(p.panjang_kain_cm || parseFloat(p.estimasi_kain) || 0);
-                              const totalCm = cm * Number(p.qty || 1);
-                              const totalM = (totalCm / 100).toFixed(1);
+                              const spkSum = getSpkKainSummary(spk);
                               const hppVal = Number(p.hpp || p.harga_modal || p.cost_price || 0);
                               const totalHpp = hppVal * Number(p.qty || 1);
 
@@ -3659,33 +3862,6 @@ export default function SPKView() {
                                   >
                                     {p.qty} {p.satuan || "PCS"}
                                   </td>
-                                  <td style={{ padding: "5px 8px" }}>
-                                    {cm > 0 ? (
-                                      <span
-                                        style={{
-                                          fontSize: "10px",
-                                          color: "#166534",
-                                          fontWeight: "600",
-                                        }}
-                                      >
-                                        ✂️ {p.kain_nama || "Kain"} (
-                                        {cm} cm/pcs) • Butuh:{" "}
-                                        <b>{totalCm.toLocaleString("id-ID")} cm</b> ({totalM} m)
-                                      </span>
-                                    ) : (p.estimasi_kain && typeof p.estimasi_kain === "string" && p.estimasi_kain.trim() !== "" && p.estimasi_kain !== "0") ? (
-                                      <span
-                                        style={{
-                                          fontSize: "10px",
-                                          color: "#166534",
-                                          fontWeight: "600",
-                                        }}
-                                      >
-                                        ✂️ {p.estimasi_kain}
-                                      </span>
-                                    ) : (
-                                      <span style={{ color: "#94a3b8" }}>-</span>
-                                    )}
-                                  </td>
                                   <td
                                     style={{
                                       padding: "5px 8px",
@@ -3718,12 +3894,16 @@ export default function SPKView() {
                                             sku: p.sku,
                                             namaProduk: p.nama_produk,
                                             currentHpp: hppVal,
-                                            currentPanjangKain: cm,
-                                            currentKainNama: p.kain_nama || "Kain",
-                                            currentHargaKainCm: p.harga_kain_cm || 150,
+                                            currentPanjangKain: spkSum.cmPerPcs,
+                                            currentKainNama: spkSum.kainNama,
+                                            currentHargaKainCm: Math.round(spkSum.hargaPerMeter / 100),
+                                            spkKainContext: {
+                                              spkId: spk.id_spk,
+                                              ...spkSum,
+                                            },
                                           })
                                         }
-                                        title="Lihat / Edit Rincian HPP (Kain & Jasa Konveksi) & Update ke Master"
+                                        title="Lihat / Edit Rincian HPP (Kain Per SPK & Jasa Konveksi)"
                                         style={{
                                           width: "18px",
                                           height: "18px",
@@ -3773,7 +3953,7 @@ export default function SPKView() {
                                   color: "#475569",
                                 }}
                               >
-                                TOTAL:
+                                TOTAL SPK:
                               </td>
                               <td
                                 style={{
@@ -3787,21 +3967,12 @@ export default function SPKView() {
                               <td
                                 style={{
                                   padding: "6px 8px",
+                                  textAlign: "right",
                                   color: "#166534",
                                 }}
                               >
-                                Total Kebutuhan Kain:{" "}
-                                <b>
-                                  {(
-                                    pItems.reduce((acc, it) => {
-                                      const cm = Number(it.panjang_kain_cm || parseFloat(it.estimasi_kain) || 0);
-                                      return acc + cm * Number(it.qty || 1);
-                                    }, 0) / 100
-                                  ).toFixed(1)}{" "}
-                                  Meter
-                                </b>
+                                Kain: <b>{getSpkKainSummary(spk).totalMeter} m</b>
                               </td>
-                              <td style={{ padding: "6px 8px" }}></td>
                               <td
                                 style={{
                                   padding: "6px 8px",
@@ -4649,6 +4820,248 @@ export default function SPKView() {
                         </div>
                       </div>
 
+                      {/* Kotak Kebutuhan Kain Per SPK (Meter x Harga/m -> dibagi Total Qty PCS) */}
+                      {(() => {
+                        const spkKain = getSpkKainSummary(spk);
+                        const selectedKainOpt =
+                          kainOptions.find(
+                            (k) =>
+                              (k.kode_sku_kain || "").trim().toLowerCase() ===
+                                (spkKain.kainNama || "").trim().toLowerCase() ||
+                              (k.nama_kain || "").trim().toLowerCase() ===
+                                (spkKain.kainNama || "").trim().toLowerCase()
+                          )?.kode_sku_kain || spkKain.kainNama;
+
+                        return (
+                          <div
+                            style={{
+                              margin: "8px 12px 0 12px",
+                              padding: "8px 12px",
+                              borderRadius: "6px",
+                              backgroundColor: "#f0fdf4",
+                              border: "1px solid #86efac",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "6px",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                flexWrap: "wrap",
+                                gap: "6px",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "6px",
+                                  fontSize: "11px",
+                                  fontWeight: "800",
+                                  color: "#166534",
+                                }}
+                              >
+                                <Scissors size={13} color="#16a34a" />
+                                <span>KEBUTUHAN KAIN PER SPK ({spk.id_spk})</span>
+                              </div>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "10px",
+                                  flexWrap: "wrap",
+                                  fontSize: "11px",
+                                  color: "#15803d",
+                                }}
+                              >
+                                <span>
+                                  Total Biaya Kain:{" "}
+                                  <b>Rp {spkKain.totalBiayaKain.toLocaleString("id-ID")}</b>
+                                </span>
+                                <span>•</span>
+                                <span>
+                                  Porsi/PCS ({spkKain.totalQty} PCS):{" "}
+                                  <b style={{ color: "#047857" }}>
+                                    Rp {spkKain.biayaKainPerPcs.toLocaleString("id-ID")}/pcs
+                                  </b>{" "}
+                                  (~{spkKain.cmPerPcs} cm/pcs)
+                                </span>
+                              </div>
+                            </div>
+
+                            <div
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "1.6fr 1fr 1fr",
+                                gap: "8px",
+                                alignItems: "end",
+                              }}
+                            >
+                              <div>
+                                <label
+                                  style={{
+                                    display: "block",
+                                    fontSize: "10px",
+                                    fontWeight: "700",
+                                    color: "#334155",
+                                    marginBottom: "2px",
+                                  }}
+                                >
+                                  Jenis Kain (Master Kain)
+                                </label>
+                                <select
+                                  value={selectedKainOpt}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    const found = kainOptions.find(
+                                      (k) =>
+                                        k.kode_sku_kain === val ||
+                                        k.nama_kain === val ||
+                                        String(k.id) === val
+                                    );
+                                    if (found) {
+                                      handleUpdateSpkKainInForm(sIdx, {
+                                        kain_nama: found.nama_kain || found.kode_sku_kain,
+                                        harga_kain_meter:
+                                          Number(found.harga_per_meter || 0) || spkKain.hargaPerMeter,
+                                      });
+                                    } else {
+                                      handleUpdateSpkKainInForm(sIdx, { kain_nama: val || "Kain" });
+                                    }
+                                  }}
+                                  style={{
+                                    width: "100%",
+                                    height: "28px",
+                                    padding: "0 8px",
+                                    borderRadius: "5px",
+                                    border: "1px solid #86efac",
+                                    backgroundColor: "#ffffff",
+                                    fontSize: "11px",
+                                    fontWeight: "700",
+                                    color: "#0f172a",
+                                  }}
+                                >
+                                  <option value="Kain">-- Pilih Kain dari Master --</option>
+                                  {kainOptions.map((k, idx) => {
+                                    const val = k.kode_sku_kain || k.nama_kain;
+                                    return (
+                                      <option key={k.id || idx} value={val}>
+                                        {k.kode_sku_kain ? `[${k.kode_sku_kain}] ` : ""}
+                                        {k.nama_kain || val}
+                                        {Number(k.harga_per_meter || 0) > 0
+                                          ? ` (@Rp ${Number(k.harga_per_meter).toLocaleString("id-ID")}/m)`
+                                          : ""}
+                                      </option>
+                                    );
+                                  })}
+                                  {spkKain.kainNama &&
+                                    spkKain.kainNama !== "Kain" &&
+                                    !kainOptions.some(
+                                      (k) =>
+                                        (k.kode_sku_kain || "").trim().toLowerCase() ===
+                                          spkKain.kainNama.trim().toLowerCase() ||
+                                        (k.nama_kain || "").trim().toLowerCase() ===
+                                          spkKain.kainNama.trim().toLowerCase()
+                                    ) && (
+                                      <option value={spkKain.kainNama}>
+                                        {spkKain.kainNama} (Manual)
+                                      </option>
+                                    )}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label
+                                  style={{
+                                    display: "block",
+                                    fontSize: "10px",
+                                    fontWeight: "700",
+                                    color: "#334155",
+                                    marginBottom: "2px",
+                                  }}
+                                >
+                                  Total Kain 1 SPK (Meter)
+                                </label>
+                                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.5"
+                                    value={spkKain.totalMeter}
+                                    onChange={(e) =>
+                                      handleUpdateSpkKainInForm(sIdx, {
+                                        kain_meter: Number(e.target.value || 0),
+                                      })
+                                    }
+                                    placeholder="0"
+                                    style={{
+                                      width: "100%",
+                                      height: "28px",
+                                      padding: "0 8px",
+                                      borderRadius: "5px",
+                                      border: "1px solid #86efac",
+                                      backgroundColor: "#ffffff",
+                                      fontSize: "11.5px",
+                                      fontWeight: "800",
+                                      color: "#047857",
+                                      textAlign: "right",
+                                    }}
+                                  />
+                                  <span style={{ fontSize: "10.5px", fontWeight: "700", color: "#15803d" }}>
+                                    m
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label
+                                  style={{
+                                    display: "block",
+                                    fontSize: "10px",
+                                    fontWeight: "700",
+                                    color: "#334155",
+                                    marginBottom: "2px",
+                                  }}
+                                >
+                                  Harga Kain (Rp / Meter)
+                                </label>
+                                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                                  <span style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b" }}>
+                                    Rp
+                                  </span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={formatNumberId(spkKain.hargaPerMeter)}
+                                    onChange={(e) =>
+                                      handleUpdateSpkKainInForm(sIdx, {
+                                        harga_kain_meter: parseNumberId(e.target.value),
+                                      })
+                                    }
+                                    placeholder="15.000"
+                                    style={{
+                                      width: "100%",
+                                      height: "28px",
+                                      padding: "0 8px",
+                                      borderRadius: "5px",
+                                      border: "1px solid #86efac",
+                                      backgroundColor: "#ffffff",
+                                      fontSize: "11.5px",
+                                      fontWeight: "800",
+                                      color: "#0f172a",
+                                      textAlign: "right",
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {/* Sub-table: Daftar Produk di dalam SPK ini */}
                       <div style={{ padding: "8px 12px" }}>
                         <div
@@ -4735,17 +5148,6 @@ export default function SPKView() {
                                   }}
                                 >
                                   NAMA PRODUK
-                                </th>
-                                <th
-                                  style={{
-                                    padding: "6px 8px",
-                                    fontWeight: "800",
-                                    color: "#475569",
-                                    width: "195px",
-                                    textAlign: "center",
-                                  }}
-                                >
-                                  ESTIMASI KAIN (CM/PCS)
                                 </th>
                                 <th
                                   style={{
@@ -4945,114 +5347,7 @@ export default function SPKView() {
                                       </div>
                                     </td>
 
-                                    {/* 3. INPUT ESTIMASI KAIN (CM/PCS) */}
-                                    <td
-                                      style={{
-                                        padding: "4px 6px",
-                                        textAlign: "center",
-                                        verticalAlign: "middle",
-                                      }}
-                                    >
-                                      <div
-                                        style={{
-                                          display: "inline-flex",
-                                          flexDirection: "column",
-                                          gap: "2px",
-                                          alignItems: "center",
-                                        }}
-                                      >
-                                        <div
-                                          style={{
-                                            display: "flex",
-                                            alignItems: "center",
-                                            gap: "4px",
-                                          }}
-                                        >
-                                          <input
-                                            type="number"
-                                            min="0"
-                                            step="1"
-                                            value={prod.panjang_kain_cm ?? ""}
-                                            placeholder="0"
-                                            onChange={(e) =>
-                                              handleUpdateProductInSPK(
-                                                sIdx,
-                                                pIdx,
-                                                "panjang_kain_cm",
-                                                parseNumberId(e.target.value),
-                                              )
-                                            }
-                                            title="Panjang kain per potong / pcs dalam centimeter"
-                                            style={{
-                                              width: "55px",
-                                              padding: "3px 4px",
-                                              borderRadius: "4px",
-                                              border: "1px solid #cbd5e1",
-                                              fontSize: "11px",
-                                              fontWeight: "800",
-                                              color: "#047857",
-                                              textAlign: "center",
-                                              backgroundColor: "#ffffff",
-                                            }}
-                                          />
-                                          <span
-                                            style={{
-                                              fontSize: "10px",
-                                              color: "#64748b",
-                                              fontWeight: "600",
-                                            }}
-                                          >
-                                            cm
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setEditKainModal({
-                                                spkIdx: sIdx,
-                                                prodIdx: pIdx,
-                                                nama_produk: prod.nama_produk,
-                                                sku: prod.sku,
-                                                qty: prod.qty || 1,
-                                                kain_nama: prod.kain_nama || "Kain",
-                                                panjang_kain_cm: prod.panjang_kain_cm || 0,
-                                                harga_kain_cm: prod.harga_kain_cm || 150,
-                                                applyToAll: false,
-                                              })
-                                            }
-                                            title="Atur Jenis Kain & Harga Master"
-                                            style={{
-                                              width: "20px",
-                                              height: "20px",
-                                              borderRadius: "4px",
-                                              border: "1px solid #bbf7d0",
-                                              backgroundColor: "#f0fdf4",
-                                              color: "#16a34a",
-                                              display: "inline-flex",
-                                              alignItems: "center",
-                                              justifyContent: "center",
-                                              cursor: "pointer",
-                                            }}
-                                          >
-                                            <Scissors size={10} />
-                                          </button>
-                                        </div>
-                                        <div
-                                          style={{
-                                            fontSize: "9px",
-                                            color: "#059669",
-                                            fontWeight: "600",
-                                            whiteSpace: "nowrap",
-                                          }}
-                                        >
-                                          Tot: <b>{totMeter} m</b>
-                                          {prod.kain_nama
-                                            ? ` • ${prod.kain_nama.length > 12 ? prod.kain_nama.slice(0, 12) + "..." : prod.kain_nama}`
-                                            : ""}
-                                        </div>
-                                      </div>
-                                    </td>
-
-                                    {/* 4. INPUT HPP / MODAL (RP) */}
+                                    {/* 3. INPUT HPP / MODAL (RP) */}
                                     <td
                                       style={{
                                         padding: "4px 6px",
@@ -5114,7 +5409,8 @@ export default function SPKView() {
                                           />
                                           <button
                                             type="button"
-                                            onClick={() =>
+                                            onClick={() => {
+                                              const spkSum = getSpkKainSummary(spk);
                                               setHppModalData({
                                                 mode: "form",
                                                 spkIdx: sIdx,
@@ -5123,12 +5419,16 @@ export default function SPKView() {
                                                 sku: prod.sku,
                                                 namaProduk: prod.nama_produk,
                                                 currentHpp: prod.hpp || 0,
-                                                currentPanjangKain: prod.panjang_kain_cm || 200,
-                                                currentKainNama: prod.kain_nama || "Kain",
-                                                currentHargaKainCm: prod.harga_kain_cm || 150,
-                                              })
-                                            }
-                                            title="Buka Rincian Komponen HPP & Update ke Master Produk"
+                                                currentPanjangKain: spkSum.cmPerPcs,
+                                                currentKainNama: spkSum.kainNama,
+                                                currentHargaKainCm: Math.round(spkSum.hargaPerMeter / 100),
+                                                spkKainContext: {
+                                                  spkId: spk.id_spk,
+                                                  ...spkSum,
+                                                },
+                                              });
+                                            }}
+                                            title="Buka Rincian Komponen HPP (Kain Per SPK & Jasa Konveksi)"
                                             style={{
                                               width: "20px",
                                               height: "20px",
@@ -5261,23 +5561,7 @@ export default function SPKView() {
                                     color: "#475569",
                                   }}
                                 >
-                                  TOTAL SPK INI:
-                                </td>
-                                <td
-                                  style={{
-                                    padding: "5px 8px",
-                                    textAlign: "center",
-                                    color: "#166534",
-                                  }}
-                                >
-                                  ✂️{" "}
-                                  {(
-                                    spk.produk_items.reduce((acc, it) => {
-                                      const cm = Number(it.panjang_kain_cm || parseFloat(it.estimasi_kain) || 0);
-                                      return acc + cm * Number(it.qty || 1);
-                                    }, 0) / 100
-                                  ).toFixed(1)}{" "}
-                                  m
+                                  TOTAL SPK INI (Kain: ✂️ {getSpkKainSummary(spk).totalMeter} m):
                                 </td>
                                 <td
                                   style={{
@@ -5526,7 +5810,7 @@ export default function SPKView() {
                 gap: "12px",
               }}
             >
-              {/* Produk Info */}
+              {/* SPK Info */}
               <div
                 style={{
                   padding: "8px 10px",
@@ -5538,11 +5822,11 @@ export default function SPKView() {
                 <div
                   style={{
                     fontSize: "12px",
-                    fontWeight: "700",
+                    fontWeight: "800",
                     color: "#0f172a",
                   }}
                 >
-                  {editKainModal.nama_produk}
+                  Kebutuhan Kain Per SPK: {editKainModal.spkId || "-"}
                 </div>
                 <div
                   style={{
@@ -5551,18 +5835,8 @@ export default function SPKView() {
                     marginTop: "2px",
                   }}
                 >
-                  SKU:{" "}
-                  <span
-                    style={{
-                      color: "#0284c7",
-                      fontFamily: "monospace",
-                      fontWeight: "700",
-                    }}
-                  >
-                    {editKainModal.sku || "-"}
-                  </span>{" "}
-                  • Qty:{" "}
-                  <b style={{ color: "#047857" }}>{editKainModal.qty} PCS</b>
+                  Total Qty SPK:{" "}
+                  <b style={{ color: "#047857" }}>{editKainModal.totalQty || 1} PCS</b> • Biaya kain otomatis dibagi rata ke HPP semua produk di SPK ini.
                 </div>
               </div>
 
@@ -5596,13 +5870,11 @@ export default function SPKView() {
                         String(k.id) === selectedVal
                     );
                     if (found) {
-                      const hargaCm = found.harga_per_meter
-                        ? Math.round(Number(found.harga_per_meter) / 100)
-                        : editKainModal.harga_kain_cm;
+                      const hargaMtr = Number(found.harga_per_meter || 0);
                       setEditKainModal({
                         ...editKainModal,
-                        kain_nama: found.kode_sku_kain || found.nama_kain,
-                        harga_kain_cm: hargaCm > 0 ? hargaCm : editKainModal.harga_kain_cm,
+                        kain_nama: found.nama_kain || found.kode_sku_kain,
+                        harga_kain_meter: hargaMtr > 0 ? hargaMtr : editKainModal.harga_kain_meter,
                       });
                     } else {
                       setEditKainModal({
@@ -5627,15 +5899,13 @@ export default function SPKView() {
                   <option value="">-- Pilih Kain dari Master Kain --</option>
                   {kainOptions.map((k, idx) => {
                     const val = k.kode_sku_kain || k.nama_kain;
-                    const hargaCm = k.harga_per_meter
-                      ? Math.round(Number(k.harga_per_meter) / 100)
-                      : 0;
+                    const hrgMtr = Number(k.harga_per_meter || 0);
                     return (
                       <option key={k.id || idx} value={val}>
                         {k.kode_sku_kain ? `[${k.kode_sku_kain}] ` : ""}
                         {k.nama_kain || val}
-                        {hargaCm > 0
-                          ? ` (@Rp ${hargaCm}/cm - Rp ${Number(k.harga_per_meter).toLocaleString("id-ID")}/m)`
+                        {hrgMtr > 0
+                          ? ` (@Rp ${hrgMtr.toLocaleString("id-ID")}/m)`
                           : ""}
                       </option>
                     );
@@ -5694,20 +5964,20 @@ export default function SPKView() {
                       marginBottom: "4px",
                     }}
                   >
-                    Panjang Kain per Pcs (CM)
+                    Total Kain 1 SPK (Meter)
                   </label>
                   <input
                     type="number"
                     min="0"
-                    step="1"
-                    value={editKainModal.panjang_kain_cm}
+                    step="0.5"
+                    value={editKainModal.kain_meter}
                     onChange={(e) =>
                       setEditKainModal({
                         ...editKainModal,
-                        panjang_kain_cm: parseNumberId(e.target.value),
+                        kain_meter: Number(e.target.value || 0),
                       })
                     }
-                    placeholder="Contoh: 95"
+                    placeholder="Contoh: 120"
                     style={{
                       width: "100%",
                       padding: "7px 10px",
@@ -5731,20 +6001,19 @@ export default function SPKView() {
                       marginBottom: "4px",
                     }}
                   >
-                    Harga Kain per CM (Rp)
+                    Harga Kain per Meter (Rp)
                   </label>
                   <input
-                    type="number"
-                    min="0"
-                    step="10"
-                    value={editKainModal.harga_kain_cm}
+                    type="text"
+                    inputMode="numeric"
+                    value={formatNumberId(editKainModal.harga_kain_meter)}
                     onChange={(e) =>
                       setEditKainModal({
                         ...editKainModal,
-                        harga_kain_cm: parseNumberId(e.target.value),
+                        harga_kain_meter: parseNumberId(e.target.value),
                       })
                     }
-                    placeholder="Contoh: 150"
+                    placeholder="Contoh: 15.000"
                     style={{
                       width: "100%",
                       padding: "7px 10px",
@@ -5761,12 +6030,12 @@ export default function SPKView() {
 
               {/* Live Calculation Preview */}
               {(() => {
-                const cm = Number(editKainModal.panjang_kain_cm || 0);
-                const q = Number(editKainModal.qty || 1);
-                const hrg = Number(editKainModal.harga_kain_cm || 0);
-                const totalCm = cm * q;
-                const totalMeter = (totalCm / 100).toFixed(1);
-                const totalBiaya = totalCm * hrg;
+                const mtr = Number(editKainModal.kain_meter || 0);
+                const q = Math.max(1, Number(editKainModal.totalQty || 1));
+                const hrgMtr = Number(editKainModal.harga_kain_meter || 0);
+                const totalBiaya = Math.round(mtr * hrgMtr);
+                const biayaPerPcs = Math.round(totalBiaya / q);
+                const cmPerPcs = Math.round((mtr * 100) / q);
 
                 return (
                   <div
@@ -5787,50 +6056,20 @@ export default function SPKView() {
                         color: "#166534",
                       }}
                     >
-                      Hasil Kalkulasi Kebutuhan Kain:
+                      Hasil Kalkulasi Kain Per SPK:
                     </div>
                     <div style={{ fontSize: "12px", color: "#15803d" }}>
-                      Total Kebutuhan: <b>{totalCm.toLocaleString("id-ID")} cm</b>{" "}
-                      ({totalMeter} Meter) untuk {q} PCS
+                      Total Biaya Kain:{" "}
+                      <b>Rp {totalBiaya.toLocaleString("id-ID")}</b> ({mtr} m × @Rp{" "}
+                      {hrgMtr.toLocaleString("id-ID")}/m)
                     </div>
-                    {hrg > 0 && (
-                      <div style={{ fontSize: "12px", color: "#15803d" }}>
-                        Estimasi Biaya Kain:{" "}
-                        <b>Rp {totalBiaya.toLocaleString("id-ID")}</b> (@Rp{" "}
-                        {hrg.toLocaleString("id-ID")}/cm atau @Rp{" "}
-                        {(hrg * 100).toLocaleString("id-ID")}/meter)
-                      </div>
-                    )}
+                    <div style={{ fontSize: "12px", color: "#15803d" }}>
+                      Porsi Kain per PCS ({q} PCS):{" "}
+                      <b>Rp {biayaPerPcs.toLocaleString("id-ID")}/pcs</b> (~{cmPerPcs} cm/pcs)
+                    </div>
                   </div>
                 );
               })()}
-
-              {/* Checkbox Apply to All */}
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  fontSize: "11.5px",
-                  color: "#334155",
-                  cursor: "pointer",
-                  marginTop: "2px",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={editKainModal.applyToAll}
-                  onChange={(e) =>
-                    setEditKainModal({
-                      ...editKainModal,
-                      applyToAll: e.target.checked,
-                    })
-                  }
-                />
-                <span>
-                  Terapkan jenis & harga kain ini ke semua produk di SPK ini
-                </span>
-              </label>
             </div>
 
             {/* Footer */}
@@ -5931,71 +6170,52 @@ export default function SPKView() {
           currentPanjangKain={hppModalData.currentPanjangKain}
           currentKainNama={hppModalData.currentKainNama}
           currentHargaKainCm={hppModalData.currentHargaKainCm}
-          onSave={(updated) => {
-            const { hpp, panjang_kain_cm, kain_nama, harga_kain_cm } = updated;
+          spkKainContext={hppModalData.spkKainContext || null}
+          onSave={async (updated) => {
+            const { hpp, biaya_jasa_pcs, panjang_kain_cm, kain_nama, harga_kain_cm, spk_kain } = updated;
 
             if (hppModalData.mode === "form") {
               const { spkIdx, prodIdx } = hppModalData;
               setFormData((prev) => {
                 const list = [...prev.spk_list];
-                const items = [...list[spkIdx].produk_items];
-                const q = Number(items[prodIdx]?.qty || 1);
+                let spkObj = { ...list[spkIdx] };
+                const items = [...spkObj.produk_items];
                 items[prodIdx] = {
                   ...items[prodIdx],
                   hpp: Number(hpp || 0),
-                  panjang_kain_cm: Number(panjang_kain_cm || 0),
-                  kain_nama: kain_nama || items[prodIdx]?.kain_nama,
-                  harga_kain_cm: Number(harga_kain_cm || items[prodIdx]?.harga_kain_cm || 150),
-                  estimasi_kain: buildEstimasiKain(
-                    kain_nama || items[prodIdx]?.kain_nama || "Kain",
-                    Number(panjang_kain_cm || 0),
-                    Number(harga_kain_cm || 150),
-                    q,
-                  ),
+                  ...(biaya_jasa_pcs !== undefined ? { biaya_jasa_pcs: Number(biaya_jasa_pcs) } : {}),
                 };
-                list[spkIdx] = { ...list[spkIdx], produk_items: items };
+                spkObj.produk_items = items;
+                if (spk_kain) {
+                  spkObj = applySpkKainToSpk(spkObj, spk_kain);
+                }
+                list[spkIdx] = spkObj;
                 return { ...prev, spk_list: list };
               });
-            } else if (hppModalData.mode === "detail") {
-              // Update detailBatch state
-              setDetailBatch((prev) => {
-                if (!prev) return prev;
-                const spkList = [...(prev.spk_list || [])];
-                const sIdx = hppModalData.spkIdx;
-                const pIdx = hppModalData.prodIdx;
-                if (spkList[sIdx] && spkList[sIdx].produk_items) {
-                  const items = [...spkList[sIdx].produk_items];
+            } else if (hppModalData.mode === "detail" && detailBatch) {
+              const sIdx = hppModalData.spkIdx;
+              const pIdx = hppModalData.prodIdx;
+              const nextSpkList = (detailBatch.spk_list || []).map((s, idx) => {
+                if (idx !== sIdx) return s;
+                let spkObj = { ...s };
+                const items = [...(spkObj.produk_items || [])];
+                if (items[pIdx]) {
                   items[pIdx] = {
                     ...items[pIdx],
                     hpp: Number(hpp || 0),
-                    panjang_kain_cm: Number(panjang_kain_cm || 0),
-                    kain_nama: kain_nama || items[pIdx]?.kain_nama,
+                    ...(biaya_jasa_pcs !== undefined ? { biaya_jasa_pcs: Number(biaya_jasa_pcs) } : {}),
+                    panjang_kain_cm: Number(panjang_kain_cm || items[pIdx].panjang_kain_cm || 0),
+                    kain_nama: kain_nama || items[pIdx].kain_nama,
+                    harga_kain_cm: Number(harga_kain_cm || items[pIdx].harga_kain_cm || 150),
                   };
-                  spkList[sIdx] = { ...spkList[sIdx], produk_items: items };
                 }
-                return { ...prev, spk_list: spkList };
+                spkObj.produk_items = items;
+                if (spk_kain) {
+                  spkObj = applySpkKainToSpk(spkObj, spk_kain);
+                }
+                return spkObj;
               });
-
-              // Also update batchList in memory
-              setBatchList((prev) =>
-                prev.map((b) => {
-                  if (b.id !== detailBatch?.id) return b;
-                  const spkList = [...(b.spk_list || [])];
-                  const sIdx = hppModalData.spkIdx;
-                  const pIdx = hppModalData.prodIdx;
-                  if (spkList[sIdx] && spkList[sIdx].produk_items) {
-                    const items = [...spkList[sIdx].produk_items];
-                    items[pIdx] = {
-                      ...items[pIdx],
-                      hpp: Number(hpp || 0),
-                      panjang_kain_cm: Number(panjang_kain_cm || 0),
-                      kain_nama: kain_nama || items[pIdx]?.kain_nama,
-                    };
-                    spkList[sIdx] = { ...spkList[sIdx], produk_items: items };
-                  }
-                  return { ...b, spk_list: spkList };
-                }),
-              );
+              await persistDetailSpkList(detailBatch, nextSpkList, null);
             }
 
             // Sync master produk list in memory
