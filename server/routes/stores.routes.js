@@ -88,6 +88,70 @@ export async function handleStoresRoutes(req, res, pathname, urlObj, { pool, lar
     }
   }
 
+  // 1b. Diagnostik koneksi token (Partner ID aktif, akses DB Laravel, kecocokan toko)
+  if (pathname === '/api/marketplace/stores/token-diagnostic' && req.method === 'GET') {
+    const diag = {
+      shopee_partner_id: shopeeService?.partnerId || null,
+      shopee_key_length: String(shopeeService?.partnerKey || '').length,
+      tiktok_app_key: tiktokService?.appKey || null,
+      laravel_db_name: process.env.LARAVEL_DB_NAME || 'marketplace',
+      laravel_db_ok: false,
+      laravel_db_error: null,
+      laravel_store_count: 0,
+      stores: []
+    };
+
+    let lrvRows = [];
+    if (laravelPool) {
+      try {
+        const [rows] = await laravelPool.query(`
+          SELECT s.id, s.store_name, s.marketplace_store_id, s.shop_cipher, s.token_expires_at,
+                 (s.access_token IS NOT NULL AND s.access_token != '') AS has_token,
+                 LOWER(COALESCE(c.code, CASE WHEN s.channel_id = 1 THEN 'shopee' ELSE 'tiktok' END)) AS channel_code
+          FROM stores s
+          LEFT JOIN channels c ON s.channel_id = c.id
+        `);
+        lrvRows = rows || [];
+        diag.laravel_db_ok = true;
+        diag.laravel_store_count = lrvRows.length;
+      } catch (err) {
+        diag.laravel_db_error = err.message;
+      }
+    } else {
+      diag.laravel_db_error = 'laravelPool tidak tersedia';
+    }
+
+    try {
+      const [localStores] = await pool.query('SELECT id, saluran, nama_toko, id_toko, cipher_toko FROM toko_marketplace ORDER BY id ASC');
+      diag.stores = localStores.map((st) => {
+        const ch = String(st.saluran || '').toLowerCase();
+        const sId = String(st.id_toko || '').trim();
+        const sCipher = String(st.cipher_toko || '').trim();
+        const sName = String(st.nama_toko || '').trim().toLowerCase();
+        const same = lrvRows.filter((r) => String(r.channel_code || '').toLowerCase() === ch);
+        const m =
+          same.find((r) => sId && String(r.marketplace_store_id || '').trim() === sId) ||
+          same.find((r) => sCipher && String(r.shop_cipher || '').trim() === sCipher) ||
+          same.find((r) => sName && String(r.store_name || '').trim().toLowerCase() === sName) ||
+          null;
+        return {
+          id: st.id,
+          channel: ch,
+          nama_toko: st.nama_toko,
+          id_toko: sId,
+          laravel_match: m ? Number(m.id) : null,
+          laravel_has_token: m ? Boolean(m.has_token) : false,
+          laravel_token_expires_at: m?.token_expires_at || null
+        };
+      });
+    } catch (err) {
+      diag.local_error = err.message;
+    }
+
+    sendJson(res, 200, { status: 'success', data: diag });
+    return true;
+  }
+
   // 2. Tarik / Refresh Semua Token Toko (Prioritas ambil token live dari DB Laravel, fallback API Marketplace)
   if (pathname === '/api/marketplace/stores/refresh-all-tokens' && req.method === 'POST') {
     try {

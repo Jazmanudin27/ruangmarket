@@ -263,9 +263,13 @@ export class ShopeeService {
     if (res.error && res.error !== '') {
       const errDetail = res.message || res.error;
       const isWrongSign = /error_sign|wrong sign/i.test(`${res.error} ${errDetail}`);
-      const hint = isWrongSign
-        ? ` (Cek SHOPEE_PARTNER_ID=${this.partnerId} & SHOPEE_PARTNER_KEY length=${this.partnerKey.length} di .env — pastikan sama persis dg .env Laravel & tidak terpotong)`
-        : '';
+      const isNotLinked = /no linked|not linked|no_linked/i.test(`${res.error} ${errDetail}`);
+      let hint = '';
+      if (isWrongSign) {
+        hint = ` (Cek SHOPEE_PARTNER_ID=${this.partnerId} & SHOPEE_PARTNER_KEY length=${this.partnerKey.length} di .env — pastikan sama persis dg .env Laravel & tidak terpotong)`;
+      } else if (isNotLinked) {
+        hint = ` (Server pakai SHOPEE_PARTNER_ID=${this.partnerId}, sedangkan toko ${sId} terdaftar di Partner lain. Samakan .env dg Partner ID Laravel atau klik Hubungkan Ulang)`;
+      }
       throw new Error(`Shopee Refresh Token Error (${keyName}): ${errDetail}${hint}`);
     }
 
