@@ -1,6 +1,23 @@
 import { sendJson, parseJsonBody } from '../utils/response.js';
 import { deductWarehouseStock } from './penitipan-barang.routes.js';
 
+let pesananOfflineIdMeta = null;
+async function getPesananOfflineIdMeta(pool) {
+  if (pesananOfflineIdMeta !== null) return pesananOfflineIdMeta;
+  try {
+    const [cols] = await pool.query("SHOW COLUMNS FROM pesanan_offline LIKE 'id'");
+    const colType = String(cols?.[0]?.Type || '').toLowerCase();
+    const colExtra = String(cols?.[0]?.Extra || '').toLowerCase();
+    pesananOfflineIdMeta = {
+      isNumeric: /int|decimal|numeric|bigint|double|float/.test(colType),
+      isAutoIncrement: colExtra.includes('auto_increment'),
+    };
+  } catch (_) {
+    pesananOfflineIdMeta = { isNumeric: false, isAutoIncrement: false };
+  }
+  return pesananOfflineIdMeta;
+}
+
 // ─── Helper: generate no pesanan offline ─────────────────────────────────────
 function generateNoPesanan() {
   const now = new Date();
@@ -322,7 +339,7 @@ export async function handleOfflineOrdersRoutes(req, res, pathname, urlObj, { po
         sendJson(res, 400, { status: 'error', message: 'Minimal 1 item produk' }); return true;
       }
 
-      const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      let id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const no_pesanan = generateNoPesanan();
 
       // Hitung subtotal & total dari items
@@ -355,18 +372,9 @@ export async function handleOfflineOrdersRoutes(req, res, pathname, urlObj, { po
         ? total_harga
         : (status_pembayaran === 'dp' ? Number(nominal_dp) : 0);
 
-      await pool.query(`
-        INSERT INTO pesanan_offline (
-          id, kode_perusahaan, no_pesanan, id_toko, nama_toko,
-          nama_pembeli, no_telepon, alamat_pengiriman, kota, provinsi, kode_pos,
-          is_dropship, nama_pengirim_ds, no_telp_pengirim_ds,
-          kurir, jenis_layanan, batas_kirim,
-          subtotal, diskon, ongkir, total_harga, jenis_transaksi,
-          metode_pembayaran, bank_tujuan, status_pembayaran, nominal_dp, tanggal_bayar,
-          status_pesanan, catatan, dibuat_oleh
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [
-        id, kode_perusahaan, no_pesanan, id_toko || null, nama_toko || null,
+      const idMeta = await getPesananOfflineIdMeta(pool);
+      const baseValues = [
+        kode_perusahaan, no_pesanan, id_toko || null, nama_toko || null,
         nama_pembeli, no_telepon, alamat_pengiriman, kota, provinsi, kode_pos,
         is_dropship ? 1 : 0, nama_pengirim_ds, no_telp_pengirim_ds,
         kurir, jenis_layanan, batas_kirim || null,
@@ -374,7 +382,38 @@ export async function handleOfflineOrdersRoutes(req, res, pathname, urlObj, { po
         metode_pembayaran, bank_tujuan || null, status_pembayaran, effectiveDp,
         effectiveDp > 0 ? (tanggal_bayar || new Date()) : null,
         status_pesanan, catatan, dibuat_oleh
-      ]);
+      ];
+
+      if (idMeta.isNumeric && idMeta.isAutoIncrement) {
+        const [insRes] = await pool.query(`
+          INSERT INTO pesanan_offline (
+            kode_perusahaan, no_pesanan, id_toko, nama_toko,
+            nama_pembeli, no_telepon, alamat_pengiriman, kota, provinsi, kode_pos,
+            is_dropship, nama_pengirim_ds, no_telp_pengirim_ds,
+            kurir, jenis_layanan, batas_kirim,
+            subtotal, diskon, ongkir, total_harga, jenis_transaksi,
+            metode_pembayaran, bank_tujuan, status_pembayaran, nominal_dp, tanggal_bayar,
+            status_pesanan, catatan, dibuat_oleh
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, baseValues);
+        id = insRes.insertId;
+      } else {
+        if (idMeta.isNumeric && !idMeta.isAutoIncrement) {
+          const [[maxRow]] = await pool.query('SELECT COALESCE(MAX(id), 0) AS max_id FROM pesanan_offline');
+          id = Number(maxRow?.max_id || 0) + 1;
+        }
+        await pool.query(`
+          INSERT INTO pesanan_offline (
+            id, kode_perusahaan, no_pesanan, id_toko, nama_toko,
+            nama_pembeli, no_telepon, alamat_pengiriman, kota, provinsi, kode_pos,
+            is_dropship, nama_pengirim_ds, no_telp_pengirim_ds,
+            kurir, jenis_layanan, batas_kirim,
+            subtotal, diskon, ongkir, total_harga, jenis_transaksi,
+            metode_pembayaran, bank_tujuan, status_pembayaran, nominal_dp, tanggal_bayar,
+            status_pesanan, catatan, dibuat_oleh
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [id, ...baseValues]);
+      }
 
       if (effectiveDp > 0) {
         await pool.query(
