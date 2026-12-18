@@ -44,7 +44,8 @@ export default function MarketplaceView({ onBack, onNavigate }) {
   const [refreshingTokenId, setRefreshingTokenId] = useState(null);
   const [isRefreshingAllTokens, setIsRefreshingAllTokens] = useState(false);
   const [disconnectModal, setDisconnectModal] = useState(null); // store object
-  const [deleteProductsOnDisconnect, setDeleteProductsOnDisconnect] = useState(false);
+  const [deleteProductsOnDisconnect, setDeleteProductsOnDisconnect] =
+    useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
   useEffect(() => {
@@ -310,7 +311,9 @@ export default function MarketplaceView({ onBack, onNavigate }) {
             window.dispatchEvent(new Event("storage"));
           } catch (_) {}
         }
-        toastSuccess(json.message || `Koneksi toko ${name} berhasil diputuskan`);
+        toastSuccess(
+          json.message || `Koneksi toko ${name} berhasil diputuskan`,
+        );
         setDisconnectModal(null);
       } else {
         toastError(json.message || "Gagal memutuskan koneksi toko");
@@ -2494,17 +2497,32 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                   Putuskan Koneksi Toko
                 </div>
                 <div style={{ fontSize: "11px", opacity: 0.9 }}>
-                  {disconnectModal.channelName || disconnectModal.channel} • Shop ID:{" "}
-                  {disconnectModal.shopId}
+                  {disconnectModal.channelName || disconnectModal.channel} •
+                  Shop ID: {disconnectModal.shopId}
                 </div>
               </div>
             </div>
 
-            <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: "12px" }}>
-              <div style={{ fontSize: "12.5px", color: "#334155", lineHeight: 1.5 }}>
+            <div
+              style={{
+                padding: "16px 18px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "12.5px",
+                  color: "#334155",
+                  lineHeight: 1.5,
+                }}
+              >
                 Yakin ingin memutuskan koneksi toko{" "}
-                <strong style={{ color: "#0f172a" }}>"{disconnectModal.shopName}"</strong>?
-                Sinkronisasi otomatis untuk toko ini akan dihentikan.
+                <strong style={{ color: "#0f172a" }}>
+                  "{disconnectModal.shopName}"
+                </strong>
+                ? Sinkronisasi otomatis untuk toko ini akan dihentikan.
               </div>
 
               <label
@@ -2517,7 +2535,9 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                   border: deleteProductsOnDisconnect
                     ? "1.5px solid #dc2626"
                     : "1px solid #cbd5e1",
-                  backgroundColor: deleteProductsOnDisconnect ? "#fef2f2" : "#f8fafc",
+                  backgroundColor: deleteProductsOnDisconnect
+                    ? "#fef2f2"
+                    : "#f8fafc",
                   cursor: isDisconnecting ? "not-allowed" : "pointer",
                 }}
               >
@@ -2525,15 +2545,35 @@ export default function MarketplaceView({ onBack, onNavigate }) {
                   type="checkbox"
                   disabled={isDisconnecting}
                   checked={deleteProductsOnDisconnect}
-                  onChange={(e) => setDeleteProductsOnDisconnect(e.target.checked)}
-                  style={{ marginTop: "2px", width: "15px", height: "15px", accentColor: "#dc2626" }}
+                  onChange={(e) =>
+                    setDeleteProductsOnDisconnect(e.target.checked)
+                  }
+                  style={{
+                    marginTop: "2px",
+                    width: "15px",
+                    height: "15px",
+                    accentColor: "#dc2626",
+                  }}
                 />
                 <div style={{ fontSize: "12px", lineHeight: 1.4 }}>
-                  <div style={{ fontWeight: "800", color: deleteProductsOnDisconnect ? "#991b1b" : "#0f172a" }}>
+                  <div
+                    style={{
+                      fontWeight: "800",
+                      color: deleteProductsOnDisconnect ? "#991b1b" : "#0f172a",
+                    }}
+                  >
                     Sekalian hapus data Produk Marketplace toko ini
                   </div>
-                  <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
-                    Hanya membersihkan katalog staging (<code>produk_marketplace</code>). Master Produk, Pesanan, Stok & Keuangan tetap aman.
+                  <div
+                    style={{
+                      fontSize: "11px",
+                      color: "#64748b",
+                      marginTop: "2px",
+                    }}
+                  >
+                    Hanya membersihkan katalog staging (
+                    <code>produk_marketplace</code>). Master Produk, Pesanan,
+                    Stok & Keuangan tetap aman.
                   </div>
                 </div>
               </label>

@@ -29,6 +29,95 @@ async function ensureSkuColumns(pool) {
   skuColumnsEnsured = true;
 }
 
+function isPlaceholderSku(sku) {
+  const s = String(sku || '').trim();
+  if (!s) return true;
+  return /^(SHOPEE|TIKTOK|MKT|SKU)[-_]\d+/i.test(s);
+}
+
+async function syncMasterSkuOnMarketplaceChange(pool, { pmId, kodePerusahaan, oldSku, oldMasterSku, newSku }) {
+  const cleanNew = String(newSku || '').trim().slice(0, 250);
+  const cleanOldSku = String(oldSku || '').trim();
+  const cleanOldMaster = String(oldMasterSku || '').trim();
+  const company = String(kodePerusahaan || 'RSG').trim();
+
+  if (!cleanNew || isPlaceholderSku(cleanNew)) return null;
+  const newLower = cleanNew.toLowerCase();
+  const candidates = Array.from(
+    new Set([cleanOldMaster, cleanOldSku].filter((v) => v && v.toLowerCase() !== newLower))
+  );
+  if (candidates.length === 0) return null;
+
+  // Cek apakah SKU baru sudah ada di produk_master
+  const [targetRows] = await pool.query(
+    `SELECT id, kode_sku FROM produk_master
+     WHERE (kode_perusahaan IS NULL OR kode_perusahaan = ?)
+       AND LOWER(TRIM(kode_sku)) = LOWER(?)
+     LIMIT 1`,
+    [company, cleanNew]
+  );
+
+  if (targetRows.length > 0) {
+    const targetSku = targetRows[0].kode_sku;
+    if (pmId) {
+      await pool.query(
+        `UPDATE produk_marketplace
+         SET kode_sku_master = ?, status_mapping = 'Sudah di Master', diperbarui_pada = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [targetSku, pmId]
+      );
+    }
+    return 'relinked';
+  }
+
+  // Cari baris lama di produk_master untuk di-rename (aman, stok & HPP tetap terjaga)
+  let oldMasterRow = null;
+  for (const cand of candidates) {
+    const [found] = await pool.query(
+      `SELECT id, kode_sku FROM produk_master
+       WHERE (kode_perusahaan IS NULL OR kode_perusahaan = ?)
+         AND (LOWER(TRIM(kode_sku)) = LOWER(?) OR LOWER(TRIM(kode_sku)) = LOWER(?))
+       LIMIT 1`,
+      [company, cand, `${company}-${cand}`]
+    );
+    if (found.length > 0) {
+      oldMasterRow = found[0];
+      break;
+    }
+  }
+  if (!oldMasterRow) return null;
+
+  // Pastikan tidak ada baris produk_marketplace lain yang masih memakai SKU lama sebagai sku_marketplace aktif
+  if (!isPlaceholderSku(oldMasterRow.kode_sku)) {
+    const [[otherRow]] = await pool.query(
+      `SELECT COUNT(*) AS cnt FROM produk_marketplace
+       WHERE id != ? AND LOWER(TRIM(sku_marketplace)) = LOWER(?)`,
+      [pmId || 0, oldMasterRow.kode_sku]
+    );
+    if (Number(otherRow?.cnt || 0) > 0) {
+      return 'skipped';
+    }
+  }
+
+  try {
+    const newSkuInduk = detectSkuInduk(cleanNew) || cleanNew;
+    await pool.query(
+      `UPDATE produk_master SET kode_sku = ?, sku_induk = ? WHERE id = ?`,
+      [cleanNew, newSkuInduk, oldMasterRow.id]
+    );
+    await pool.query(
+      `UPDATE produk_marketplace
+       SET kode_sku_master = ?, status_mapping = 'Sudah di Master', diperbarui_pada = CURRENT_TIMESTAMP
+       WHERE id = ? OR LOWER(TRIM(kode_sku_master)) = LOWER(?)`,
+      [cleanNew, pmId || 0, oldMasterRow.kode_sku]
+    );
+    return 'renamed';
+  } catch (err) {
+    console.warn('[Auto Sync Master SKU Warning]:', err.message);
+    return null;
+  }
+}
+
 let produkMarketplaceIdNumeric = null;
 async function isProdukMarketplaceIdNumeric(pool) {
   if (produkMarketplaceIdNumeric !== null) return produkMarketplaceIdNumeric;
@@ -569,6 +658,299 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
     }
   }
 
+  // 0d. Cek perbedaan SKU antara produk_marketplace terbaru vs produk_master
+  if (pathname === '/api/marketplace/products/sku-diff' && req.method === 'GET') {
+    try {
+      await ensureSkuColumns(pool);
+      const kodePerusahaan = String(urlObj.searchParams.get('kode_perusahaan') || 'RSG').trim();
+      const companyFilterPm = '(pm.kode_perusahaan IS NULL OR pm.kode_perusahaan = ?)';
+      const companyFilterM = '(kode_perusahaan IS NULL OR kode_perusahaan = ?)';
+
+      // 1) Baris yang sudah di-mapping (kode_sku_master -> produk_master), tapi sku_marketplace terbaru beda
+      const [mappedDiffRows] = await pool.query(`
+        SELECT
+          pm.id AS pm_id,
+          pm.id_produk_marketplace,
+          pm.saluran,
+          pm.nama_toko,
+          pm.nama_produk,
+          pm.varian,
+          pm.foto_produk,
+          TRIM(pm.sku_marketplace) AS new_sku,
+          m0.id AS old_master_id,
+          TRIM(m0.kode_sku) AS old_sku,
+          m0.nama_produk AS old_master_nama,
+          m0.stok_fisik AS old_stok
+        FROM produk_marketplace pm
+        INNER JOIN produk_master m0
+          ON (m0.kode_perusahaan IS NULL OR m0.kode_perusahaan = ?)
+         AND LOWER(TRIM(m0.kode_sku)) = LOWER(TRIM(pm.kode_sku_master))
+        WHERE ${companyFilterPm}
+          AND pm.kode_sku_master IS NOT NULL AND TRIM(pm.kode_sku_master) != ''
+          AND pm.sku_marketplace IS NOT NULL AND TRIM(pm.sku_marketplace) != ''
+          AND LOWER(TRIM(pm.sku_marketplace)) != LOWER(TRIM(m0.kode_sku))
+        ORDER BY pm.ditarik_pada DESC
+      `, [kodePerusahaan, kodePerusahaan]);
+
+      // 2) Baris belum dimapping yg sudah punya SKU asli (bukan placeholder),
+      //    cocok dg master SKU placeholder (SHOPEE-<item_id>-... / MKT-<item_id>... / TIKTOK-<item_id>...)
+      const [placeholderMasterRows] = await pool.query(`
+        SELECT id, TRIM(kode_sku) AS kode_sku, nama_produk, stok_fisik
+        FROM produk_master
+        WHERE ${companyFilterM}
+          AND (
+            kode_sku REGEXP '^(SHOPEE|TIKTOK|MKT|SKU)[-_][0-9]+'
+          )
+      `, [kodePerusahaan]);
+
+      const [unmappedWithSkuRows] = await pool.query(`
+        SELECT
+          pm.id AS pm_id,
+          pm.id_produk_marketplace,
+          pm.saluran,
+          pm.nama_toko,
+          pm.nama_produk,
+          pm.varian,
+          pm.foto_produk,
+          TRIM(pm.sku_marketplace) AS new_sku
+        FROM produk_marketplace pm
+        LEFT JOIN produk_master m0
+          ON m0.kode_sku = pm.kode_sku_master AND pm.kode_sku_master IS NOT NULL AND pm.kode_sku_master != ''
+        LEFT JOIN produk_master m
+          ON LOWER(TRIM(m.kode_sku)) = LOWER(TRIM(pm.sku_marketplace)) AND pm.sku_marketplace != ''
+        LEFT JOIN produk_master m2
+          ON LOWER(TRIM(m2.kode_sku)) = LOWER(CONCAT(IFNULL(pm.kode_perusahaan, 'RSG'), '-', TRIM(pm.sku_marketplace))) AND pm.sku_marketplace != ''
+        WHERE ${companyFilterPm}
+          AND m0.id IS NULL AND m.id IS NULL AND m2.id IS NULL
+          AND pm.sku_marketplace IS NOT NULL AND TRIM(pm.sku_marketplace) != ''
+          AND pm.id_produk_marketplace IS NOT NULL AND TRIM(pm.id_produk_marketplace) != ''
+        ORDER BY pm.ditarik_pada DESC
+      `, [kodePerusahaan]);
+
+      // Ambil semua SKU master untuk cek apakah new_sku sudah ada
+      const [allMasterSkus] = await pool.query(
+        `SELECT id, TRIM(kode_sku) AS kode_sku, stok_fisik FROM produk_master WHERE ${companyFilterM}`,
+        [kodePerusahaan]
+      );
+      const masterByLowerSku = new Map();
+      for (const mr of allMasterSkus) {
+        if (mr.kode_sku) masterByLowerSku.set(mr.kode_sku.toLowerCase(), mr);
+      }
+
+      const diffMap = new Map();
+      const addDiff = (entry) => {
+        if (!entry.new_sku || isPlaceholderSku(entry.new_sku)) return;
+        const key = `${entry.old_master_id}::${entry.new_sku.toLowerCase()}`;
+        if (!diffMap.has(key)) {
+          const target = masterByLowerSku.get(entry.new_sku.toLowerCase()) || null;
+          diffMap.set(key, {
+            key,
+            old_master_id: entry.old_master_id,
+            old_sku: entry.old_sku,
+            old_master_nama: entry.old_master_nama,
+            old_stok: Number(entry.old_stok || 0),
+            new_sku: entry.new_sku,
+            new_sku_induk: detectSkuInduk(entry.new_sku) || entry.new_sku,
+            nama_produk: entry.nama_produk,
+            varian: entry.varian || '',
+            foto_produk: entry.foto_produk || '',
+            saluran: entry.saluran,
+            stores: entry.nama_toko ? [entry.nama_toko] : [],
+            pm_ids: [entry.pm_id],
+            target_master_exists: Boolean(target && target.id !== entry.old_master_id),
+            target_master_id: target && target.id !== entry.old_master_id ? target.id : null,
+            target_master_stok: target && target.id !== entry.old_master_id ? Number(target.stok_fisik || 0) : 0,
+            action: target && target.id !== entry.old_master_id ? 'merge' : 'rename',
+            is_placeholder_old: isPlaceholderSku(entry.old_sku),
+            reason: entry.reason
+          });
+        } else {
+          const existing = diffMap.get(key);
+          if (!existing.pm_ids.includes(entry.pm_id)) existing.pm_ids.push(entry.pm_id);
+          if (entry.nama_toko && !existing.stores.includes(entry.nama_toko)) existing.stores.push(entry.nama_toko);
+        }
+      };
+
+      for (const r of mappedDiffRows) {
+        addDiff({ ...r, reason: 'Mapping SKU berbeda' });
+      }
+
+      // Index placeholder master by embedded item_id
+      const phByItemId = new Map();
+      for (const ph of placeholderMasterRows) {
+        const m = String(ph.kode_sku).match(/^(?:SHOPEE|TIKTOK|MKT|SKU)[-_](\d+)/i);
+        if (m && m[1]) {
+          const arr = phByItemId.get(m[1]) || [];
+          arr.push(ph);
+          phByItemId.set(m[1], arr);
+        }
+      }
+
+      for (const r of unmappedWithSkuRows) {
+        if (isPlaceholderSku(r.new_sku)) continue;
+        const itemId = String(r.id_produk_marketplace || '').trim();
+        const phList = phByItemId.get(itemId);
+        if (!phList || phList.length === 0) continue;
+
+        const cleanVarian = String(r.varian || '').trim().toLowerCase();
+        const cleanNama = String(r.nama_produk || '').trim().toLowerCase();
+        let matchedPh = phList.find((ph) => {
+          const phNama = String(ph.nama_produk || '').trim().toLowerCase();
+          if (cleanVarian && cleanVarian !== 'standard' && cleanVarian !== 'default' && phNama.includes(cleanVarian)) {
+            return true;
+          }
+          return phNama === cleanNama;
+        });
+        if (!matchedPh && phList.length === 1) {
+          matchedPh = phList[0];
+        }
+        if (matchedPh && matchedPh.kode_sku.toLowerCase() !== r.new_sku.toLowerCase()) {
+          addDiff({
+            ...r,
+            old_master_id: matchedPh.id,
+            old_sku: matchedPh.kode_sku,
+            old_master_nama: matchedPh.nama_produk,
+            old_stok: matchedPh.stok_fisik,
+            reason: 'SKU lama placeholder cocok ID produk'
+          });
+        }
+      }
+
+      const items = Array.from(diffMap.values());
+      sendJson(res, 200, {
+        status: 'success',
+        summary: {
+          total: items.length,
+          rename_count: items.filter((i) => i.action === 'rename').length,
+          merge_count: items.filter((i) => i.action === 'merge').length
+        },
+        data: items
+      });
+      return true;
+    } catch (err) {
+      console.error('[SKU Diff Error]:', err.message);
+      sendJson(res, 500, { status: 'error', message: err.message });
+      return true;
+    }
+  }
+
+  // 0e. Terapkan sinkronisasi SKU dari Marketplace -> Master (Rename / Gabung)
+  if (pathname === '/api/marketplace/products/sync-sku-from-marketplace' && req.method === 'POST') {
+    try {
+      await ensureSkuColumns(pool);
+      const body = await parseJsonBody(req);
+      const kodePerusahaan = String(body?.kode_perusahaan || 'RSG').trim();
+      const items = Array.isArray(body?.items) ? body.items : [];
+      const deleteMergedOld = Boolean(body?.delete_merged_old_master);
+
+      if (items.length === 0) {
+        sendJson(res, 400, { status: 'error', message: 'Pilih minimal 1 SKU untuk disinkronkan' });
+        return true;
+      }
+
+      let renamed = 0;
+      let merged = 0;
+      let deletedOld = 0;
+      let failed = 0;
+      const results = [];
+
+      for (const it of items) {
+        const oldMasterId = it?.old_master_id;
+        const oldSku = String(it?.old_sku || '').trim();
+        const newSku = String(it?.new_sku || '').trim().slice(0, 250);
+        const pmIds = Array.isArray(it?.pm_ids) ? it.pm_ids.filter(Boolean) : [];
+
+        if (!oldMasterId || !oldSku || !newSku || oldSku.toLowerCase() === newSku.toLowerCase()) {
+          failed++;
+          results.push({ old_sku: oldSku, new_sku: newSku, status: 'failed', error: 'Data SKU tidak valid' });
+          continue;
+        }
+
+        try {
+          const [targetRows] = await pool.query(
+            `SELECT id, kode_sku FROM produk_master
+             WHERE (kode_perusahaan IS NULL OR kode_perusahaan = ?)
+               AND LOWER(TRIM(kode_sku)) = LOWER(?)
+             LIMIT 1`,
+            [kodePerusahaan, newSku]
+          );
+          const targetExists = targetRows.length > 0 && String(targetRows[0].id) !== String(oldMasterId);
+
+          if (!targetExists) {
+            // Rename SKU Master (stok & HPP tetap aman)
+            const newSkuInduk = detectSkuInduk(newSku) || newSku;
+            await pool.query(
+              `UPDATE produk_master SET kode_sku = ?, sku_induk = ? WHERE id = ?`,
+              [newSku, newSkuInduk, oldMasterId]
+            );
+            if (pmIds.length > 0) {
+              await pool.query(
+                `UPDATE produk_marketplace SET kode_sku_master = ?, status_mapping = 'Sudah di Master', diperbarui_pada = CURRENT_TIMESTAMP WHERE id IN (?)`,
+                [newSku, pmIds]
+              );
+            }
+            await pool.query(
+              `UPDATE produk_marketplace SET kode_sku_master = ?, status_mapping = 'Sudah di Master', diperbarui_pada = CURRENT_TIMESTAMP WHERE LOWER(TRIM(kode_sku_master)) = LOWER(?)`,
+              [newSku, oldSku]
+            );
+            renamed++;
+            results.push({ old_sku: oldSku, new_sku: newSku, status: 'renamed' });
+          } else {
+            // Merge: arahkan mapping marketplace ke Master target yang sudah ada
+            const targetSku = targetRows[0].kode_sku;
+            if (pmIds.length > 0) {
+              await pool.query(
+                `UPDATE produk_marketplace SET kode_sku_master = ?, status_mapping = 'Sudah di Master', diperbarui_pada = CURRENT_TIMESTAMP WHERE id IN (?)`,
+                [targetSku, pmIds]
+              );
+            }
+            await pool.query(
+              `UPDATE produk_marketplace SET kode_sku_master = ?, status_mapping = 'Sudah di Master', diperbarui_pada = CURRENT_TIMESTAMP WHERE LOWER(TRIM(kode_sku_master)) = LOWER(?)`,
+              [targetSku, oldSku]
+            );
+            let oldDeletedFlag = false;
+            if (deleteMergedOld) {
+              const [[stillUsed]] = await pool.query(
+                `SELECT COUNT(*) AS cnt FROM produk_marketplace
+                 WHERE LOWER(TRIM(sku_marketplace)) = LOWER(?) OR LOWER(TRIM(kode_sku_master)) = LOWER(?)`,
+                [oldSku, oldSku]
+              );
+              if (Number(stillUsed?.cnt || 0) === 0) {
+                const [delRes] = await pool.query('DELETE FROM produk_master WHERE id = ?', [oldMasterId]);
+                if (Number(delRes?.affectedRows || 0) > 0) {
+                  deletedOld++;
+                  oldDeletedFlag = true;
+                }
+              }
+            }
+            merged++;
+            results.push({ old_sku: oldSku, new_sku: targetSku, status: 'merged', deleted_old: oldDeletedFlag });
+          }
+        } catch (itemErr) {
+          failed++;
+          results.push({ old_sku: oldSku, new_sku: newSku, status: 'failed', error: itemErr.message });
+        }
+      }
+
+      sendJson(res, 200, {
+        status: 'success',
+        summary: {
+          total: items.length,
+          renamed,
+          merged,
+          deleted_old: deletedOld,
+          failed
+        },
+        results
+      });
+      return true;
+    } catch (err) {
+      console.error('[Sync SKU From Marketplace Error]:', err.message);
+      sendJson(res, 500, { status: 'error', message: err.message });
+      return true;
+    }
+  }
+
   // 1. API Ambil Data Produk Marketplace Staging dari MySQL
   if (pathname === '/api/marketplace/products' && req.method === 'GET') {
     try {
@@ -881,6 +1263,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
 
       await ensureSkuColumns(pool);
       const numericId = await isProdukMarketplaceIdNumeric(pool);
+      const skuSyncSummary = { renamed: 0, relinked: 0 };
 
       for (const p of products) {
         const finalShopName = shopName || p.shopName || 'Shopee Store';
@@ -892,7 +1275,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
 
         if (numericId) {
           const [existRows] = await pool.query(
-            `SELECT id FROM produk_marketplace
+            `SELECT id, sku_marketplace, kode_sku_master, kode_perusahaan FROM produk_marketplace
              WHERE saluran = 'shopee'
                AND id_produk_marketplace = ?
                AND (
@@ -905,7 +1288,8 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
           );
 
           if (existRows.length > 0) {
-            const keepId = existRows[0].id;
+            const keepRow = existRows[0];
+            const keepId = keepRow.id;
             await pool.query(
               `UPDATE produk_marketplace
                SET id_varian_marketplace = COALESCE(NULLIF(?, ''), id_varian_marketplace),
@@ -925,6 +1309,15 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
                 cleanVarian, finalShopName, shopId, p.foto_produk || '', keepId
               ]
             );
+            const syncRes = await syncMasterSkuOnMarketplaceChange(pool, {
+              pmId: keepId,
+              kodePerusahaan: keepRow.kode_perusahaan || 'RSG',
+              oldSku: keepRow.sku_marketplace,
+              oldMasterSku: keepRow.kode_sku_master,
+              newSku: cleanSku
+            });
+            if (syncRes === 'renamed') skuSyncSummary.renamed++;
+            else if (syncRes === 'relinked') skuSyncSummary.relinked++;
             if (cleanSku) {
               await pool.query(
                 `DELETE FROM produk_marketplace WHERE saluran = 'shopee' AND LOWER(TRIM(nama_toko)) = LOWER(TRIM(?)) AND LOWER(TRIM(sku_marketplace)) = LOWER(?) AND id != ?`,
@@ -956,6 +1349,11 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
         }
 
         const uniqueId = `shopee_${shopId}_${p.item_id}_${p.model_id || '0'}`;
+        const [prevRows] = await pool.query(
+          `SELECT id, sku_marketplace, kode_sku_master, kode_perusahaan FROM produk_marketplace WHERE id = ? LIMIT 1`,
+          [uniqueId]
+        );
+        const prevRow = prevRows[0] || null;
 
         // Hapus baris lama di toko yang sama jika SKU-nya sama tapi beda ID, atau ItemID+model sama tapi beda toko
         if (cleanSku) {
@@ -993,11 +1391,24 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
           cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
           cleanVarian, p.foto_produk || '', p.status || 'Belum Dimapping'
         ]);
+
+        if (prevRow) {
+          const syncRes = await syncMasterSkuOnMarketplaceChange(pool, {
+            pmId: uniqueId,
+            kodePerusahaan: prevRow.kode_perusahaan || 'RSG',
+            oldSku: prevRow.sku_marketplace,
+            oldMasterSku: prevRow.kode_sku_master,
+            newSku: cleanSku
+          });
+          if (syncRes === 'renamed') skuSyncSummary.renamed++;
+          else if (syncRes === 'relinked') skuSyncSummary.relinked++;
+        }
       }
 
       sendJson(res, 200, {
         status: 'success',
         count: products.length,
+        sku_sync_summary: skuSyncSummary,
         data: products
       });
       return true;
@@ -1119,6 +1530,7 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
 
       await ensureSkuColumns(pool);
       const numericId = await isProdukMarketplaceIdNumeric(pool);
+      const skuSyncSummary = { renamed: 0, relinked: 0 };
 
       for (const p of products) {
         const finalShopName = p.shopName || shopName || 'TikTok Store';
@@ -1131,20 +1543,22 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
 
         if (numericId) {
           const [existRows] = await pool.query(
-            `SELECT id FROM produk_marketplace
+            `SELECT id, sku_marketplace, kode_sku_master, kode_perusahaan FROM produk_marketplace
              WHERE saluran = 'tiktok'
                AND id_produk_marketplace = ?
                AND (
                  (? != '' AND id_varian_marketplace = ?)
+                 OR (? != '' AND COALESCE(varian, '') = ?)
                  OR COALESCE(sku_marketplace, '') = ?
                )
              ORDER BY id ASC
              LIMIT 1`,
-            [cleanItemId, cleanSkuId, cleanSkuId, cleanSku]
+            [cleanItemId, cleanSkuId, cleanSkuId, cleanVarian, cleanVarian, cleanSku]
           );
 
           if (existRows.length > 0) {
-            const keepId = existRows[0].id;
+            const keepRow = existRows[0];
+            const keepId = keepRow.id;
             await pool.query(
               `UPDATE produk_marketplace
                SET id_varian_marketplace = COALESCE(NULLIF(?, ''), id_varian_marketplace),
@@ -1164,6 +1578,15 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
                 cleanVarian, finalShopName, finalShopId, p.foto_produk || '', keepId
               ]
             );
+            const syncRes = await syncMasterSkuOnMarketplaceChange(pool, {
+              pmId: keepId,
+              kodePerusahaan: keepRow.kode_perusahaan || 'RSG',
+              oldSku: keepRow.sku_marketplace,
+              oldMasterSku: keepRow.kode_sku_master,
+              newSku: cleanSku
+            });
+            if (syncRes === 'renamed') skuSyncSummary.renamed++;
+            else if (syncRes === 'relinked') skuSyncSummary.relinked++;
             if (cleanSku) {
               await pool.query(
                 `DELETE FROM produk_marketplace WHERE saluran = 'tiktok' AND LOWER(TRIM(nama_toko)) = LOWER(TRIM(?)) AND LOWER(TRIM(sku_marketplace)) = LOWER(?) AND id != ?`,
@@ -1195,6 +1618,11 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
         }
 
         const uniqueId = p.id || `tiktok_${finalShopId}_${p.item_id}_${p.sku_id || '0'}`;
+        const [prevRows] = await pool.query(
+          `SELECT id, sku_marketplace, kode_sku_master, kode_perusahaan FROM produk_marketplace WHERE id = ? LIMIT 1`,
+          [uniqueId]
+        );
+        const prevRow = prevRows[0] || null;
 
         // Hapus baris lama di toko yang sama jika SKU-nya sama tapi beda ID, atau ItemID+SKU sama tapi nyangkut di toko lain
         if (cleanSku) {
@@ -1232,11 +1660,24 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
           cleanNama, cleanSku, p.harga_jual || 0, p.stok_marketplace || 0,
           cleanVarian, p.foto_produk || '', p.status || 'Belum Dimapping'
         ]);
+
+        if (prevRow) {
+          const syncRes = await syncMasterSkuOnMarketplaceChange(pool, {
+            pmId: uniqueId,
+            kodePerusahaan: prevRow.kode_perusahaan || 'RSG',
+            oldSku: prevRow.sku_marketplace,
+            oldMasterSku: prevRow.kode_sku_master,
+            newSku: cleanSku
+          });
+          if (syncRes === 'renamed') skuSyncSummary.renamed++;
+          else if (syncRes === 'relinked') skuSyncSummary.relinked++;
+        }
       }
 
       sendJson(res, 200, {
         status: 'success',
         count: products.length,
+        sku_sync_summary: skuSyncSummary,
         data: products
       });
       return true;

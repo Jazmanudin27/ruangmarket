@@ -48,6 +48,7 @@ import { getActiveCompany, getActiveCompanyCode } from '../../utils/tenant.util'
 import { detectStatusOrder, detectBundleSet, detectSkuInduk } from '../../utils/orderStatus.util';
 import ModalDetailHPP from '../../components/ModalDetailHPP';
 import DeleteAllProductsPinModal from '../../components/DeleteAllProductsPinModal';
+import SyncSkuMarketplaceModal from '../../components/SyncSkuMarketplaceModal';
 
 const STORAGE_KEY = 'ruangmarket_produk_gamis_v4';
 const KATEGORI_STORAGE_KEY = 'ruangmarket_kategori_v1';
@@ -361,6 +362,7 @@ export default function ProdukView() {
   const [isBatchProcessing, setIsBatchProcessing] = useState(false);
   const [processMessage, setProcessMessage] = useState('Memproses...');
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
+  const [showSyncSkuModal, setShowSyncSkuModal] = useState(false);
 
   // Modals state
   const [selectedProduk, setSelectedProduk] = useState(null);
@@ -2367,6 +2369,36 @@ export default function ProdukView() {
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          {/* Tombol Sinkronkan SKU dari Marketplace */}
+          <button
+            type="button"
+            onClick={() => setShowSyncSkuModal(true)}
+            title="Cek & samakan SKU Master yang berubah dengan SKU terbaru di Shopee/TikTok Marketplace"
+            style={{
+              height: '30px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              padding: '0 13px',
+              borderRadius: '6px',
+              border: 'none',
+              backgroundColor: '#0d9488',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: '700',
+              lineHeight: 1,
+              cursor: 'pointer',
+              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.15)',
+              transition: 'all 0.15s ease'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#0f766e'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#0d9488'; }}
+          >
+            <RefreshCw size={13} />
+            <span>Sinkron SKU</span>
+          </button>
+
           {/* Tombol Deteksi SKU Induk Massal */}
           <button
             type="button"
@@ -6758,6 +6790,19 @@ export default function ProdukView() {
           setSkuIndukOptions([]);
           setCurrentPage(1);
           loadMasterProduk(1, entriesPerPage);
+        }}
+      />
+
+      {/* Modal Sinkronkan SKU dari Marketplace ke Master */}
+      <SyncSkuMarketplaceModal
+        isOpen={showSyncSkuModal}
+        onClose={() => setShowSyncSkuModal(false)}
+        companyCode={activeCompany?.code || 'RSG'}
+        onSynced={() => {
+          setSelectedIds([]);
+          setActiveGroupSkuInduk(null);
+          loadMasterProduk(currentPage, entriesPerPage);
+          fetchSkuIndukList();
         }}
       />
 
