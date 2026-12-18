@@ -1,14 +1,75 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, X, Search, ArrowRight, CheckCircle2, Loader2, GitMerge, Edit3 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw, X, Search, ArrowRight, CheckCircle2, Loader2, GitMerge, Edit3, CloudDownload, Square, AlertTriangle } from 'lucide-react';
 import { toastSuccess, toastError } from '../utils/alert.util';
 
 export default function SyncSkuMarketplaceModal({ isOpen, onClose, companyCode = 'RSG', onSynced }) {
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [startingPull, setStartingPull] = useState(false);
   const [items, setItems] = useState([]);
   const [selectedKeys, setSelectedKeys] = useState(new Set());
   const [search, setSearch] = useState('');
   const [deleteMergedOld, setDeleteMergedOld] = useState(true);
+  const [syncJob, setSyncJob] = useState(null);
+  const [showFailedStores, setShowFailedStores] = useState(false);
+  const wasRunningRef = useRef(false);
+
+  const fetchSyncStatus = async () => {
+    try {
+      const res = await fetch('/api/marketplace/products/sync-all-status');
+      const json = await res.json();
+      if (res.ok && json.job) {
+        const job = json.job;
+        setSyncJob(job);
+        if (wasRunningRef.current && !job.running) {
+          wasRunningRef.current = false;
+          toastSuccess(
+            job.cancelled
+              ? `Tarik produk dihentikan (${job.completed_stores}/${job.total_stores} toko).`
+              : `Tarik semua toko selesai: ${Number(job.total_products || 0).toLocaleString('id-ID')} produk, ${job.sku_renamed || 0} auto-rename, ${job.sku_relinked || 0} auto-relink.`
+          );
+          fetchDiff();
+          if (onSynced) onSynced();
+        } else if (job.running) {
+          wasRunningRef.current = true;
+        }
+      }
+    } catch (_) {}
+  };
+
+  const handleStartPullAll = async () => {
+    setStartingPull(true);
+    setShowFailedStores(false);
+    try {
+      const res = await fetch('/api/marketplace/products/sync-all-stores', { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || 'Gagal memulai tarik semua toko');
+      if (json.job) {
+        setSyncJob(json.job);
+        wasRunningRef.current = Boolean(json.job.running);
+      }
+      toastSuccess(
+        json.status === 'already_running'
+          ? 'Tarik produk semua toko sudah sedang berjalan di server.'
+          : 'Tarik produk semua toko dimulai di server (aman menutup jendela ini).'
+      );
+    } catch (err) {
+      toastError(err.message || 'Gagal memulai tarik semua toko');
+    } finally {
+      setStartingPull(false);
+    }
+  };
+
+  const handleCancelPullAll = async () => {
+    try {
+      const res = await fetch('/api/marketplace/products/sync-all-cancel', { method: 'POST' });
+      const json = await res.json();
+      if (json.job) setSyncJob(json.job);
+      toastSuccess('Permintaan berhenti dikirim. Akan berhenti setelah toko saat ini selesai.');
+    } catch (err) {
+      toastError(err.message || 'Gagal menghentikan proses');
+    }
+  };
 
   const fetchDiff = async () => {
     setLoading(true);
@@ -33,9 +94,17 @@ export default function SyncSkuMarketplaceModal({ isOpen, onClose, companyCode =
   useEffect(() => {
     if (isOpen) {
       setSearch('');
+      setShowFailedStores(false);
       fetchDiff();
+      fetchSyncStatus();
     }
   }, [isOpen, companyCode]);
+
+  useEffect(() => {
+    if (!isOpen || !syncJob?.running) return;
+    const timer = setInterval(fetchSyncStatus, 3000);
+    return () => clearInterval(timer);
+  }, [isOpen, syncJob?.running]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -246,8 +315,137 @@ export default function SyncSkuMarketplaceModal({ isOpen, onClose, companyCode =
               <RefreshCw size={11} />
               <span>Scan Ulang</span>
             </button>
+            {syncJob?.running ? (
+              <button
+                type="button"
+                disabled={syncJob.cancel_requested}
+                onClick={handleCancelPullAll}
+                style={{
+                  padding: '5px 9px',
+                  borderRadius: '5px',
+                  border: 'none',
+                  backgroundColor: syncJob.cancel_requested ? '#fca5a5' : '#dc2626',
+                  color: '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: '700',
+                  cursor: syncJob.cancel_requested ? 'wait' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                <Square size={10} />
+                <span>{syncJob.cancel_requested ? 'Menghentikan...' : 'Hentikan'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={startingPull}
+                onClick={handleStartPullAll}
+                title="Tarik produk semua toko aktif (Shopee & TikTok) satu per satu di server lalu auto-update SKU & scan ulang"
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: '5px',
+                  border: 'none',
+                  backgroundColor: '#059669',
+                  color: '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: '700',
+                  cursor: startingPull ? 'wait' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                {startingPull ? <Loader2 size={11} /> : <CloudDownload size={12} />}
+                <span>{startingPull ? 'Memulai...' : 'Tarik Semua Toko'}</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Live Progress / Last Sync Banner */}
+        {syncJob && (syncJob.running || syncJob.finished_at) && (() => {
+          const totalSt = Number(syncJob.total_stores || 0);
+          const doneSt = Number(syncJob.completed_stores || 0);
+          const pct = totalSt > 0 ? Math.min(100, Math.round((doneSt / totalSt) * 100)) : 0;
+          const failCount = Array.isArray(syncJob.failed_stores) ? syncJob.failed_stores.length : 0;
+          return (
+            <div
+              style={{
+                padding: '7px 14px',
+                borderBottom: '1px solid #e2e8f0',
+                backgroundColor: syncJob.running ? '#ecfdf5' : '#f1f5f9',
+                fontSize: '10.5px',
+                color: '#334155',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '700', color: syncJob.running ? '#065f46' : '#0f172a' }}>
+                  {syncJob.running ? <Loader2 size={12} /> : <CheckCircle2 size={12} color="#059669" />}
+                  {syncJob.running ? (
+                    <span>
+                      Menarik ({doneSt}/{totalSt} toko • {pct}%)
+                      {syncJob.current_store
+                        ? `: [${String(syncJob.current_store.saluran || '').toUpperCase()}] ${syncJob.current_store.nama_toko}`
+                        : '...'}
+                    </span>
+                  ) : (
+                    <span>
+                      Terakhir tarik ({syncJob.mode === 'auto' ? 'Otomatis' : 'Manual'}
+                      {syncJob.cancelled ? ' • Dihentikan' : ''}): {doneSt}/{totalSt} toko
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '10px' }}>
+                  <span>Produk: <b>{Number(syncJob.total_products || 0).toLocaleString('id-ID')}</b></span>
+                  <span style={{ color: '#047857' }}>Auto-Rename: <b>{syncJob.sku_renamed || 0}</b></span>
+                  <span style={{ color: '#0369a1' }}>Auto-Relink: <b>{syncJob.sku_relinked || 0}</b></span>
+                  {failCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFailedStores((v) => !v)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '3px',
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        border: '1px solid #fecaca',
+                        backgroundColor: '#fef2f2',
+                        color: '#b91c1c',
+                        fontSize: '10px',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <AlertTriangle size={10} /> {failCount} Gagal
+                    </button>
+                  )}
+                </div>
+              </div>
+              {syncJob.running && (
+                <>
+                  <div style={{ height: '5px', borderRadius: '999px', backgroundColor: '#d1fae5', overflow: 'hidden', marginTop: '5px' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', backgroundColor: '#059669', transition: 'width 0.3s ease' }} />
+                  </div>
+                  <div style={{ fontSize: '9.5px', color: '#047857', marginTop: '3px' }}>
+                    Berjalan di server 1 toko per giliran (anti-timeout) — aman menutup jendela ini dan lanjut bekerja.
+                  </div>
+                </>
+              )}
+              {showFailedStores && failCount > 0 && (
+                <div style={{ marginTop: '5px', padding: '5px 8px', borderRadius: '4px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', maxHeight: '90px', overflowY: 'auto' }}>
+                  {syncJob.failed_stores.map((fs, i) => (
+                    <div key={i} style={{ fontSize: '10px', color: '#991b1b' }}>
+                      <b>[{String(fs.saluran || '').toUpperCase()}] {fs.nama_toko}</b>: {fs.error}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Body */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '10px 14px' }}>
@@ -264,7 +462,7 @@ export default function SyncSkuMarketplaceModal({ isOpen, onClose, companyCode =
               </div>
               {items.length === 0 && (
                 <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                  Jika baru mengubah SKU di Shopee/TikTok Seller Center, jalankan <b>Tarik Produk</b> dulu di menu Produk Marketplace.
+                  Server juga otomatis menarik produk semua toko tiap 2 jam. Jika baru saja mengubah SKU di Shopee/TikTok, klik <b>Tarik Semua Toko</b> di atas.
                 </div>
               )}
             </div>

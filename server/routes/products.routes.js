@@ -187,6 +187,166 @@ function buildProductBaseFilters({ kodePerusahaan, channel, toko, search }) {
   return { whereClauses, whereParams };
 }
 
+export function getSyncAllStoresStatus() {
+  return {
+    ...syncAllStoresJob,
+    failed_stores: [...syncAllStoresJob.failed_stores],
+  };
+}
+
+export function cancelSyncAllStores() {
+  if (syncAllStoresJob.running) {
+    syncAllStoresJob.cancel_requested = true;
+    return true;
+  }
+  return false;
+}
+
+const syncAllStoresJob = {
+  running: false,
+  cancel_requested: false,
+  mode: null,
+  started_at: null,
+  finished_at: null,
+  total_stores: 0,
+  completed_stores: 0,
+  current_store: null,
+  total_products: 0,
+  sku_renamed: 0,
+  sku_relinked: 0,
+  failed_stores: [],
+  cancelled: false,
+};
+
+function runInternalProductRoute(pathnameWithQuery, ctx) {
+  return new Promise((resolve) => {
+    const urlObj = new URL(pathnameWithQuery, 'http://127.0.0.1');
+    const mockReq = { method: 'GET', url: pathnameWithQuery, headers: {} };
+    let statusCode = 200;
+    const mockRes = {
+      setHeader() {},
+      writeHead(code) { statusCode = code; },
+      end(payload) {
+        try {
+          const parsed = payload ? JSON.parse(String(payload)) : {};
+          resolve({ statusCode, body: parsed });
+        } catch (_) {
+          resolve({ statusCode, body: { status: statusCode >= 400 ? 'error' : 'success' } });
+        }
+      },
+    };
+    handleProductsRoutes(mockReq, mockRes, urlObj.pathname, urlObj, ctx).catch((err) => {
+      resolve({ statusCode: 500, body: { status: 'error', message: err.message } });
+    });
+  });
+}
+
+export function startSyncAllStoresProducts(ctx, mode = 'manual') {
+  if (syncAllStoresJob.running) {
+    return { started: false, already_running: true, job: getSyncAllStoresStatus() };
+  }
+
+  syncAllStoresJob.running = true;
+  syncAllStoresJob.cancel_requested = false;
+  syncAllStoresJob.cancelled = false;
+  syncAllStoresJob.mode = mode;
+  syncAllStoresJob.started_at = new Date().toISOString();
+  syncAllStoresJob.finished_at = null;
+  syncAllStoresJob.total_stores = 0;
+  syncAllStoresJob.completed_stores = 0;
+  syncAllStoresJob.current_store = null;
+  syncAllStoresJob.total_products = 0;
+  syncAllStoresJob.sku_renamed = 0;
+  syncAllStoresJob.sku_relinked = 0;
+  syncAllStoresJob.failed_stores = [];
+
+  (async () => {
+    try {
+      const [stores] = await ctx.pool.query(
+        `SELECT id, saluran, id_toko, cipher_toko, nama_toko
+         FROM toko_marketplace
+         WHERE saluran IN ('shopee', 'tiktok')
+           AND (status_koneksi LIKE '%Aktif%' OR status_koneksi LIKE '%Terhubung%' OR status_koneksi LIKE '%connected%')
+         ORDER BY saluran ASC, nama_toko ASC`
+      );
+      syncAllStoresJob.total_stores = stores.length;
+      console.log(`[Sync All Products (${mode})] Memulai tarik produk untuk ${stores.length} toko...`);
+
+      for (let i = 0; i < stores.length; i++) {
+        if (syncAllStoresJob.cancel_requested) {
+          syncAllStoresJob.cancelled = true;
+          break;
+        }
+        const st = stores[i];
+        syncAllStoresJob.current_store = {
+          index: i + 1,
+          nama_toko: st.nama_toko || st.id_toko,
+          saluran: st.saluran,
+        };
+
+        try {
+          let route = '';
+          if (st.saluran === 'shopee') {
+            const qs = new URLSearchParams({
+              shop_id: String(st.id_toko || st.id),
+              shop_name: String(st.nama_toko || ''),
+              limit: '10000',
+            });
+            route = `/api/marketplace/shopee/products?${qs.toString()}`;
+          } else {
+            const qs = new URLSearchParams({
+              shop_id: String(st.id_toko || st.id),
+              shop_cipher: String(st.cipher_toko || ''),
+              shop_name: String(st.nama_toko || ''),
+            });
+            route = `/api/marketplace/tiktok/products?${qs.toString()}`;
+          }
+
+          const { statusCode, body } = await runInternalProductRoute(route, ctx);
+          if (statusCode >= 400 || body?.status === 'error') {
+            syncAllStoresJob.failed_stores.push({
+              nama_toko: st.nama_toko || st.id_toko,
+              saluran: st.saluran,
+              error: body?.message || `HTTP ${statusCode}`,
+            });
+          } else {
+            syncAllStoresJob.total_products += Number(body?.count || 0);
+            syncAllStoresJob.sku_renamed += Number(body?.sku_sync_summary?.renamed || 0);
+            syncAllStoresJob.sku_relinked += Number(body?.sku_sync_summary?.relinked || 0);
+          }
+        } catch (stErr) {
+          syncAllStoresJob.failed_stores.push({
+            nama_toko: st.nama_toko || st.id_toko,
+            saluran: st.saluran,
+            error: stErr.message,
+          });
+        }
+
+        syncAllStoresJob.completed_stores = i + 1;
+        if (i < stores.length - 1 && !syncAllStoresJob.cancel_requested) {
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+    } catch (err) {
+      syncAllStoresJob.failed_stores.push({
+        nama_toko: 'Sistem',
+        saluran: '-',
+        error: err.message,
+      });
+    } finally {
+      syncAllStoresJob.running = false;
+      syncAllStoresJob.current_store = null;
+      syncAllStoresJob.finished_at = new Date().toISOString();
+      console.log(
+        `[Sync All Products (${mode})] Selesai: ${syncAllStoresJob.completed_stores}/${syncAllStoresJob.total_stores} toko, ` +
+        `${syncAllStoresJob.total_products} produk, rename=${syncAllStoresJob.sku_renamed}, relink=${syncAllStoresJob.sku_relinked}, gagal=${syncAllStoresJob.failed_stores.length}`
+      );
+    }
+  })();
+
+  return { started: true, already_running: false, job: getSyncAllStoresStatus() };
+}
+
 export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, laravelPool, shopeeService, tiktokService }) {
   // 00a. Summary jumlah produk Marketplace & Master sebelum hapus massal
   if (pathname === '/api/marketplace/products/delete-all-summary' && req.method === 'GET') {
@@ -949,6 +1109,34 @@ export async function handleProductsRoutes(req, res, pathname, urlObj, { pool, l
       sendJson(res, 500, { status: 'error', message: err.message });
       return true;
     }
+  }
+
+  // 0f. Background Sync Semua Toko (Manual 1-klik / Anti-Timeout untuk puluhan toko & puluhan ribu produk)
+  if (pathname === '/api/marketplace/products/sync-all-stores' && req.method === 'POST') {
+    const result = startSyncAllStoresProducts({ pool, laravelPool, shopeeService, tiktokService }, 'manual');
+    sendJson(res, 200, {
+      status: result.already_running ? 'already_running' : 'started',
+      job: result.job
+    });
+    return true;
+  }
+
+  if (pathname === '/api/marketplace/products/sync-all-status' && req.method === 'GET') {
+    sendJson(res, 200, {
+      status: 'success',
+      job: getSyncAllStoresStatus()
+    });
+    return true;
+  }
+
+  if (pathname === '/api/marketplace/products/sync-all-cancel' && req.method === 'POST') {
+    const cancelled = cancelSyncAllStores();
+    sendJson(res, 200, {
+      status: 'success',
+      cancelled,
+      job: getSyncAllStoresStatus()
+    });
+    return true;
   }
 
   // 1. API Ambil Data Produk Marketplace Staging dari MySQL

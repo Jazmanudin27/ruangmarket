@@ -12,7 +12,7 @@ import {
 
 import { handleAuthRoutes } from './routes/auth.routes.js';
 import { handleStoresRoutes } from './routes/stores.routes.js';
-import { handleProductsRoutes } from './routes/products.routes.js';
+import { handleProductsRoutes, startSyncAllStoresProducts } from './routes/products.routes.js';
 import { handleMasterRoutes } from './routes/master.routes.js';
 import { handleOrdersRoutes } from './routes/orders.routes.js';
 import { handleReturnsRoutes } from './routes/returns.routes.js';
@@ -302,4 +302,14 @@ server.listen(PORT, () => {
       // Abaikan
     }
   }, AUTO_SYNC_INTERVAL_MS);
+
+  // Background auto-sync produk & SKU semua toko (default tiap 2 jam, aman 1 toko per giliran)
+  const AUTO_PRODUCT_SYNC_MINUTES = Math.max(30, parseInt(process.env.AUTO_PRODUCT_SYNC_MINUTES || '120', 10) || 120);
+  const AUTO_PRODUCT_SYNC_INTERVAL_MS = AUTO_PRODUCT_SYNC_MINUTES * 60 * 1000;
+  setTimeout(() => {
+    startSyncAllStoresProducts(context, 'auto');
+    setInterval(() => {
+      startSyncAllStoresProducts(context, 'auto');
+    }, AUTO_PRODUCT_SYNC_INTERVAL_MS);
+  }, 2 * 60 * 1000);
 });
